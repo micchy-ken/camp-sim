@@ -1,0 +1,155 @@
+import type {
+  ExportBundle,
+  GearInput,
+  GearItem,
+  HomeItem,
+  HomeItemInput,
+  HomeShelf,
+  HomeShelfInput,
+  LoadoutPresetDetail,
+  LoadoutPresetSummary,
+  Placement,
+} from '../types';
+
+const BASE = '/api';
+const API_KEY_STORAGE = 'camp_sim_api_key';
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export function getStoredApiKey(): string {
+  try {
+    return localStorage.getItem(API_KEY_STORAGE) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setStoredApiKey(key: string): void {
+  try {
+    if (key.trim()) {
+      localStorage.setItem(API_KEY_STORAGE, key.trim());
+    } else {
+      localStorage.removeItem(API_KEY_STORAGE);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const apiKey = getStoredApiKey();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((init?.headers as Record<string, string>) ?? {}),
+  };
+  if (apiKey) {
+    headers['X-API-Key'] = apiKey;
+  }
+
+  const res = await fetch(`${BASE}${path}`, {
+    ...init,
+    headers,
+  });
+
+  if (!res.ok) {
+    let detail = `${res.status} ${res.statusText}`;
+    try {
+      const body = await res.json();
+      if (body?.error) detail = body.error;
+    } catch {
+      // ignore json parse error
+    }
+    throw new ApiError(detail, res.status);
+  }
+  if (res.status === 204) {
+    return undefined as T;
+  }
+  return res.json() as Promise<T>;
+}
+
+export const api = {
+  health: () =>
+    request<{ status: string; db: string; authRequired?: boolean }>('/health'),
+
+  // Gear Catalog
+  listGear: () => request<GearItem[]>('/gear'),
+  createGear: (data: GearInput) =>
+    request<GearItem>('/gear', { method: 'POST', body: JSON.stringify(data) }),
+  updateGear: (id: string, data: GearInput) =>
+    request<GearItem>(`/gear/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteGear: (id: string) =>
+    request<void>(`/gear/${id}`, { method: 'DELETE' }),
+
+  // Presets
+  listPresets: () => request<LoadoutPresetSummary[]>('/presets'),
+  getPreset: (id: string) => request<LoadoutPresetDetail>(`/presets/${id}`),
+  createPreset: (
+    data: Omit<LoadoutPresetSummary, 'id' | 'loading_count' | 'setup_count' | 'updated_at'> & {
+      placements?: Placement[];
+    }
+  ) =>
+    request<LoadoutPresetDetail>('/presets', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  savePreset: (
+    id: string,
+    data: Omit<LoadoutPresetSummary, 'id' | 'loading_count' | 'setup_count' | 'updated_at'> & {
+      placements: Placement[];
+    }
+  ) =>
+    request<LoadoutPresetDetail>(`/presets/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+  deletePreset: (id: string) =>
+    request<void>(`/presets/${id}`, { method: 'DELETE' }),
+
+  // Home Storage (Shelves & Items)
+  getHomeStorage: () =>
+    request<{ shelves: HomeShelf[]; items: HomeItem[] }>('/home'),
+  createHomeShelf: (data: HomeShelfInput) =>
+    request<HomeShelf>('/home/shelves', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  updateHomeShelf: (id: string, data: HomeShelfInput) =>
+    request<HomeShelf>(`/home/shelves/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+  deleteHomeShelf: (id: string) =>
+    request<void>(`/home/shelves/${id}`, { method: 'DELETE' }),
+  createHomeItem: (data: HomeItemInput) =>
+    request<HomeItem>('/home/items', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  updateHomeItem: (id: string, data: HomeItemInput) =>
+    request<HomeItem>(`/home/items/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+  deleteHomeItem: (id: string) =>
+    request<void>(`/home/items/${id}`, { method: 'DELETE' }),
+
+  // Export / Import
+  exportAll: (presetId?: string) =>
+    request<ExportBundle>(presetId ? `/export?presetId=${presetId}` : '/export'),
+  importBundle: (bundle: ExportBundle, mode: 'merge' | 'replace' = 'merge') =>
+    request<{
+      ok: boolean;
+      importedGear: number;
+      importedPresets: number;
+      importedPlacements: number;
+    }>('/import', {
+      method: 'POST',
+      body: JSON.stringify({ ...bundle, mode }),
+    }),
+};

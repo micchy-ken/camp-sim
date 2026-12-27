@@ -1,0 +1,56 @@
+# Plan A: NAS All-in-One + Tailscale Private Deployment
+# - PostgreSQL & API are isolated inside the internal Docker network (NOT exposed to host)
+# - Only the Nginx web gateway (APP_PORT, default 8088) is published for LAN / Tailscale access
+# - Do NOT forward APP_PORT on your router; access securely via Tailscale!
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: camp_sim_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-camp_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-camp_sim}
+      TZ: Asia/Tokyo
+    volumes:
+      - camp_sim_pgdata:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-camp_user} -d ${POSTGRES_DB:-camp_sim}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: ../api
+      dockerfile: Dockerfile
+    container_name: camp_sim_api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PORT: 4000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-camp_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-camp_sim}
+      APP_API_KEY: ${APP_API_KEY:-}
+      CORS_ORIGIN: "*"
+      TZ: Asia/Tokyo
+
+  web:
+    build:
+      context: ../web
+      dockerfile: Dockerfile
+    container_name: camp_sim_web
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "${APP_PORT:-8088}:80"
+    volumes:
+      - ./models:/usr/share/nginx/html/models:ro
+
+volumes:
+  camp_sim_pgdata:
+    name: camp_sim_pgdata

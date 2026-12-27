@@ -1,0 +1,123 @@
+import { useEffect } from 'react';
+import { useCampStore } from './store/useCampStore';
+import { TopBar } from './components/ui/TopBar';
+import { LeftSidebar } from './components/ui/LeftSidebar';
+import { RightInspector } from './components/ui/RightInspector';
+import { ContainerModal } from './components/ui/ContainerModal';
+import { GearEditorModal } from './components/ui/GearEditorModal';
+import { HomeStorageView } from './components/ui/HomeStorageView';
+import { MobileChrome } from './components/ui/MobileChrome';
+import { ApiKeyGate } from './components/ui/ApiKeyGate';
+import { CampCanvas } from './components/scene/CampCanvas';
+
+export function App() {
+  const {
+    init,
+    viewMode,
+    errorMessage,
+    toastMessage,
+    selectedPlacementId,
+    selectedHomeItemId,
+    selectedHomeShelfId,
+    homeItems,
+    homeShelves,
+    setGizmoMode,
+    selectPlacement,
+    selectHomeItem,
+    selectHomeShelf,
+    rotatePlacementBy,
+    updateHomeItem,
+    updateHomeShelf,
+  } = useCampStore();
+
+  useEffect(() => {
+    init();
+  }, [init]);
+
+  // Keyboard shortcuts for quick 3D editing (G: Move, R: Rotate, Q/E: +-45 deg, Esc: Deselect)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      const key = e.key.toLowerCase();
+      if (key === 'g') {
+        setGizmoMode('translate');
+      } else if (key === 'r') {
+        setGizmoMode('rotate');
+      } else if (key === 'escape') {
+        selectPlacement(null);
+        selectHomeItem(null);
+        selectHomeShelf(null);
+      } else if (key === 'q' || key === 'e') {
+        const delta = key === 'q' ? -45 : 45;
+        if (viewMode === 'storage') {
+          if (selectedHomeItemId) {
+            const it = homeItems.find((i) => i.id === selectedHomeItemId);
+            if (it) {
+              let deg = (it.rot_y + delta) % 360;
+              if (deg > 180) deg -= 360;
+              if (deg < -180) deg += 360;
+              updateHomeItem(it.id, { rot_y: Math.round(deg) });
+            }
+          } else if (selectedHomeShelfId) {
+            const sh = homeShelves.find((s) => s.id === selectedHomeShelfId);
+            if (sh) {
+              let deg = (sh.rot_y + delta) % 360;
+              if (deg > 180) deg -= 360;
+              if (deg < -180) deg += 360;
+              updateHomeShelf(sh.id, { rot_y: Math.round(deg) });
+            }
+          }
+        } else if (selectedPlacementId) {
+          rotatePlacementBy(selectedPlacementId, delta);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    viewMode,
+    selectedPlacementId,
+    selectedHomeItemId,
+    selectedHomeShelfId,
+    homeItems,
+    homeShelves,
+    setGizmoMode,
+    selectPlacement,
+    selectHomeItem,
+    selectHomeShelf,
+    rotatePlacementBy,
+    updateHomeItem,
+    updateHomeShelf,
+  ]);
+
+  return (
+    <div className="app-shell">
+      <TopBar />
+
+      {errorMessage && (
+        <div className="banner banner-error">{errorMessage}</div>
+      )}
+
+      {viewMode === 'storage' ? (
+        <HomeStorageView />
+      ) : (
+        <main className="workspace">
+          <LeftSidebar />
+          <CampCanvas />
+          <RightInspector />
+        </main>
+      )}
+
+      <MobileChrome />
+      <ContainerModal />
+      <GearEditorModal />
+      <ApiKeyGate />
+
+      {toastMessage && <div className="toast">{toastMessage}</div>}
+    </div>
+  );
+}
+
+export default App;
