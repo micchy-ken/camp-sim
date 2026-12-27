@@ -160,7 +160,8 @@ export function ShantyRModel({
   onModelStatus,
 }: ShantyRModelProps) {
   const [loadedScene, setLoadedScene] = useState<THREE.Group | null>(null);
-  const effectivePath = modelPath || '/models/shanty_r.glb';
+  const rawPath = (modelPath || '/models/shanty_r.glb').replace(/^\/+/, '');
+  const effectivePath = `${import.meta.env.BASE_URL}${rawPath}`;
   const preferProcedural = shantyConfig?.preferProcedural ?? false;
 
   useEffect(() => {

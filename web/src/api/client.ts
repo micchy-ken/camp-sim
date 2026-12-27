@@ -11,8 +11,9 @@ import type {
   Placement,
 } from '../types';
 
-const BASE = '/api';
+const DEFAULT_API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
 const API_KEY_STORAGE = 'camp_sim_api_key';
+const API_BASE_STORAGE = 'camp_sim_api_base';
 
 export class ApiError extends Error {
   status: number;
@@ -20,6 +21,35 @@ export class ApiError extends Error {
     super(message);
     this.status = status;
   }
+}
+
+export function getApiBaseUrl(): string {
+  try {
+    const custom = localStorage.getItem(API_BASE_STORAGE);
+    if (custom && custom.trim()) {
+      return custom.trim().replace(/\/+$/, '');
+    }
+  } catch {
+    // ignore
+  }
+  return DEFAULT_API_BASE;
+}
+
+export function setCustomApiBaseUrl(url: string): void {
+  try {
+    const cleaned = url.trim().replace(/\/+$/, '');
+    if (cleaned && cleaned !== DEFAULT_API_BASE) {
+      localStorage.setItem(API_BASE_STORAGE, cleaned);
+    } else {
+      localStorage.removeItem(API_BASE_STORAGE);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function getDefaultApiBaseUrl(): string {
+  return DEFAULT_API_BASE;
 }
 
 export function getStoredApiKey(): string {
@@ -52,7 +82,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers['X-API-Key'] = apiKey;
   }
 
-  const res = await fetch(`${BASE}${path}`, {
+  const res = await fetch(`${getApiBaseUrl()}${path}`, {
     ...init,
     headers,
   });

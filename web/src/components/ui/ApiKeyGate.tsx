@@ -1,10 +1,17 @@
 import { useState } from 'react';
-import { Lock, Tent } from 'lucide-react';
+import { Lock, Tent, Settings2 } from 'lucide-react';
+import {
+  getApiBaseUrl,
+  getDefaultApiBaseUrl,
+  setCustomApiBaseUrl,
+} from '../../api/client';
 import { useCampStore } from '../../store/useCampStore';
 
 export function ApiKeyGate() {
   const { authLocked, authError, submitApiKey } = useCampStore();
   const [keyInput, setKeyInput] = useState('');
+  const [apiBaseInput, setApiBaseInput] = useState(() => getApiBaseUrl());
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   if (!authLocked) return null;
@@ -13,6 +20,7 @@ export function ApiKeyGate() {
     e.preventDefault();
     if (!keyInput.trim()) return;
     setSubmitting(true);
+    setCustomApiBaseUrl(apiBaseInput);
     await submitApiKey(keyInput);
     setSubmitting(false);
   };
@@ -25,7 +33,7 @@ export function ApiKeyGate() {
         </div>
         <h2>Camp 3D Simulator</h2>
         <p className="auth-gate-desc">
-          アクセスキー認証が有効です。NAS の `.env` に設定したアクセスキーを入力してください（この端末に保存されます）。
+          アクセスキーを入力してください（この端末のブラウザに保存されます）。
         </p>
 
         {authError && <div className="auth-gate-error">{authError}</div>}
@@ -44,6 +52,30 @@ export function ApiKeyGate() {
             required
           />
         </label>
+
+        <button
+          type="button"
+          className="btn btn-xs"
+          style={{ alignSelf: 'flex-start' }}
+          onClick={() => setShowAdvanced((v) => !v)}
+        >
+          <Settings2 size={12} />
+          接続先 API 設定 {showAdvanced ? '▲' : '▼'}
+        </button>
+
+        {showAdvanced && (
+          <label className="field">
+            <span className="field-label">
+              API URL（既定: {getDefaultApiBaseUrl()}）
+            </span>
+            <input
+              type="text"
+              value={apiBaseInput}
+              onChange={(e) => setApiBaseInput(e.target.value)}
+              placeholder="https://example.synology.me:9946/api"
+            />
+          </label>
+        )}
 
         <button
           type="submit"

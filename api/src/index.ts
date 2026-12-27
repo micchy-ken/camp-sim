@@ -13,6 +13,79 @@ const port = Number(process.env.PORT || 4000);
 const apiKey = (process.env.APP_API_KEY || '').trim();
 const authRequired = apiKey.length > 0;
 
+// Trust reverse proxies (Synology DSM + Nginx) for accurate client IP rate limiting
+app.set('trust proxy', 1);
+
+// Parse comma-separated CORS_ORIGIN allowlist (or '*' for open dev)
+const rawCors = (process.env.CORS_ORIGIN || '').trim();
+const allowedOrigins = rawCors
+  ? rawCors
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+  : [];
+
+const corsOptions: cors.CorsOptions = {
+  origin: (origin, callback) => {
+    // Allow non-browser requests (curl, health checks) and same-origin requests
+    if (!origin) {
+      callback(null, true);
+      return;
+    }
+    if (allowedOrigins.length === 0 || allowedOrigins.includes('*')) {
+      callback(null, true);
+      return;
+    }
+    if (allowedOrigins.includes(origin)) {
+      callback(null, true);
+      return;
+    }
+    callback(new Error(`CORS blocked origin: ${origin}`));
+  },
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'X-API-Key', 'Authorization'],
+  maxAge: 86400,
+};
+
+// Sliding-window brute-force limiter for failed API key attempts
+const AUTH_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+const AUTH_MAX_FAILURES = 10;
+const failedAuthMap = new Map<string, { count: number; resetAt: number }>();
+
+function getClientIp(req: express.Request): string {
+  const fwd = req.header('x-forwarded-for');
+  if (fwd) return fwd.split(',')[0].trim();
+  return req.ip || 'unknown';
+}
+
+function checkRateLimit(ip: string): number | null {
+  const now = Date.now();
+  const entry = failedAuthMap.get(ip);
+  if (!entry) return null;
+  if (now > entry.resetAt) {
+    failedAuthMap.delete(ip);
+    return null;
+  }
+  if (entry.count >= AUTH_MAX_FAILURES) {
+    return Math.ceil((entry.resetAt - now) / 1000);
+  }
+  return null;
+}
+
+function recordAuthFailure(ip: string): void {
+  const now = Date.now();
+  const entry = failedAuthMap.get(ip);
+  if (!entry || now > entry.resetAt) {
+    failedAuthMap.set(ip, { count: 1, resetAt: now + AUTH_WINDOW_MS });
+  } else {
+    entry.count += 1;
+  }
+}
+
+function clearAuthFailures(ip: string): void {
+  failedAuthMap.delete(ip);
+}
+
 function verifyApiKey(provided: string | undefined): boolean {
   if (!authRequired) return true;
   if (!provided) return false;
@@ -22,11 +95,8 @@ function verifyApiKey(provided: string | undefined): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
-app.use(
-  cors({
-    origin: process.env.CORS_ORIGIN || true,
-  })
-);
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 app.use(express.json({ limit: '10mb' }));
 
 // Health endpoint (public, never leaks secrets)
@@ -44,12 +114,22 @@ app.get('/api/health', async (_req, res) => {
   }
 });
 
-// Optional API key gate for all data endpoints
+// Optional API key gate with brute-force protection
 app.use('/api', (req, res, next) => {
-  if (!authRequired) {
+  if (!authRequired || req.method === 'OPTIONS') {
     next();
     return;
   }
+  const ip = getClientIp(req);
+  const retryAfterSec = checkRateLimit(ip);
+  if (retryAfterSec !== null) {
+    res.setHeader('Retry-After', String(retryAfterSec));
+    res.status(429).json({
+      error: `Too many failed attempts. Try again in ${retryAfterSec}s.`,
+    });
+    return;
+  }
+
   const provided =
     req.header('x-api-key') ||
     (req.header('authorization')?.startsWith('Bearer ')
@@ -57,9 +137,12 @@ app.use('/api', (req, res, next) => {
       : undefined);
 
   if (!verifyApiKey(provided)) {
+    recordAuthFailure(ip);
     res.status(401).json({ error: 'Unauthorized: invalid or missing API key' });
     return;
   }
+
+  clearAuthFailures(ip);
   next();
 });
 
@@ -78,12 +161,13 @@ app.use(
   ) => {
     console.error('[API Error]', err);
     const message = err instanceof Error ? err.message : 'Internal server error';
-    res.status(500).json({ error: message });
+    const status = message.startsWith('CORS blocked') ? 403 : 500;
+    res.status(status).json({ error: message });
   }
 );
 
 app.listen(port, () => {
   console.log(
-    `[camp-sim-api] listening on http://localhost:${port} (auth=${authRequired ? 'required' : 'off'})`
+    `[camp-sim-api] listening on http://localhost:${port} (auth=${authRequired ? 'required' : 'off'}, cors=${allowedOrigins.join(',') || '*'})`
   );
 });
