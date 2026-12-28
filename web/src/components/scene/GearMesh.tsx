@@ -254,13 +254,27 @@ export function GearMesh({
 
       case 'chair':
         if (mode === 'loading') {
+          const isTubePacked =
+            Math.abs(w - d) <= Math.max(w, d) * 0.25 && h > Math.max(w, d) * 1.4;
+          if (isTubePacked) {
+            return (
+              <mesh
+                position={[0, h / 2, 0]}
+                castShadow={!ghosted}
+                receiveShadow={!ghosted}
+              >
+                <cylinderGeometry args={[w / 2, w / 2, h, 14]} />
+                <meshStandardMaterial {...matProps(color, { roughness: 0.85 })} />
+              </mesh>
+            );
+          }
           return (
             <mesh
               position={[0, h / 2, 0]}
               castShadow={!ghosted}
               receiveShadow={!ghosted}
             >
-              <cylinderGeometry args={[w / 2, w / 2, h, 14]} />
+              <boxGeometry args={[w, h, d]} />
               <meshStandardMaterial {...matProps(color, { roughness: 0.85 })} />
             </mesh>
           );
@@ -316,6 +330,62 @@ export function GearMesh({
 
       case 'box':
       default:
+        if (gear.category === 'bonfire' && mode === 'setup') {
+          return (
+            <group>
+              {/* Firepit legs & stainless body */}
+              <mesh
+                position={[0, h * 0.42, 0]}
+                castShadow={!ghosted}
+                receiveShadow={!ghosted}
+              >
+                <boxGeometry args={[w, h * 0.56, d]} />
+                <meshStandardMaterial
+                  {...matProps(color, { metalness: 0.65, roughness: 0.35 })}
+                />
+              </mesh>
+              {[
+                [-w * 0.42, -d * 0.4],
+                [w * 0.42, -d * 0.4],
+                [-w * 0.42, d * 0.4],
+                [w * 0.42, d * 0.4],
+              ].map(([lx, lz], idx) => (
+                <mesh key={idx} position={[lx, h * 0.14, lz]} castShadow={!ghosted}>
+                  <cylinderGeometry args={[0.01, 0.01, h * 0.28, 8]} />
+                  <meshStandardMaterial
+                    {...matProps('#4a5058', { metalness: 0.7, roughness: 0.4 })}
+                  />
+                </mesh>
+              ))}
+              {/* Glowing embers / flames when lit at evening or night */}
+              {lanternActive && (
+                <>
+                  <mesh position={[0, h * 0.78, 0]}>
+                    <coneGeometry args={[Math.min(w, d) * 0.34, h * 0.65, 7]} />
+                    <meshStandardMaterial
+                      color="#ff9f43"
+                      emissive={gear.light_color || '#ff6b1a'}
+                      emissiveIntensity={isNight ? 3.4 : 1.8}
+                      transparent
+                      opacity={0.9}
+                    />
+                  </mesh>
+                  <pointLight
+                    position={[0, h * 1.1, 0]}
+                    color={gear.light_color || '#ff7b29'}
+                    intensity={
+                      isNight
+                        ? gear.light_intensity || 3.2
+                        : (gear.light_intensity || 3.2) * 0.45
+                    }
+                    distance={isNight ? 7.0 : 4.0}
+                    decay={2}
+                  />
+                </>
+              )}
+            </group>
+          );
+        }
         return (
           <mesh
             position={[0, h / 2, 0]}
