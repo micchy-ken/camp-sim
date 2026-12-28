@@ -58,6 +58,15 @@ interface CampState {
   selectedPlacementId: string | null;
   selectedHomeItemId: string | null;
   selectedHomeShelfId: string | null;
+  popupTarget:
+    | { kind: 'placement'; id: string }
+    | { kind: 'homeItem'; id: string }
+    | null;
+  tapPlaceTarget:
+    | { kind: 'placement'; id: string }
+    | { kind: 'homeItem'; id: string }
+    | null;
+  isDragging3D: boolean;
   modalContainerId: string | null;
   editingGear: GearItem | 'new' | null;
 
@@ -80,6 +89,19 @@ interface CampState {
   selectPlacement: (id: string | null) => void;
   selectHomeItem: (id: string | null) => void;
   selectHomeShelf: (id: string | null) => void;
+  openPopup: (
+    target:
+      | { kind: 'placement'; id: string }
+      | { kind: 'homeItem'; id: string }
+      | null
+  ) => void;
+  setTapPlaceTarget: (
+    target:
+      | { kind: 'placement'; id: string }
+      | { kind: 'homeItem'; id: string }
+      | null
+  ) => void;
+  setIsDragging3D: (dragging: boolean) => void;
   openContainerModal: (id: string | null) => void;
   setEditingGear: (gear: GearItem | 'new' | null) => void;
   clearToast: () => void;
@@ -105,9 +127,14 @@ interface CampState {
   // Placement manipulation
   addPlacement: (gearId: string, parentPlacementId?: string | null) => void;
   updatePlacement: (id: string, patch: Partial<Placement>) => void;
+  batchUpdatePlacements: (
+    updates: { id: string; patch: Partial<Placement> }[]
+  ) => void;
   rotatePlacementBy: (id: string, deltaDeg: number) => void;
   deletePlacement: (id: string) => void;
   reparentPlacement: (id: string, newParentId: string | null) => void;
+  storePlacementToWarehouse: (placementId: string) => Promise<void>;
+  addPlacementToOtherMode: (placementId: string) => void;
 
   // Home Storage 3D Shelves & Items
   addHomeShelf: (input?: Partial<HomeShelfInput>) => Promise<void>;
@@ -122,6 +149,10 @@ interface CampState {
     }
   ) => Promise<void>;
   updateHomeItem: (id: string, patch: Partial<HomeItemInput>) => Promise<void>;
+  batchUpdateHomeItems: (
+    updates: { id: string; patch: Partial<HomeItemInput> }[],
+    persist?: boolean
+  ) => Promise<void>;
   deleteHomeItem: (id: string) => Promise<void>;
   toggleHomeItemCarryOut: (
     homeItemId: string,
@@ -194,12 +225,15 @@ export const useCampStore = create<CampState>((set, get) => ({
   mode: 'setup',
   viewMode: 'setup',
   nestingViewMode: 'tree',
-  gizmoMode: 'translate',
+  gizmoMode: 'none',
   xrayContainers: false,
 
   selectedPlacementId: null,
   selectedHomeItemId: null,
   selectedHomeShelfId: null,
+  popupTarget: null,
+  tapPlaceTarget: null,
+  isDragging3D: false,
   modalContainerId: null,
   editingGear: null,
 
@@ -394,6 +428,8 @@ export const useCampStore = create<CampState>((set, get) => ({
       viewMode,
       mode: viewMode === 'storage' ? s.mode : viewMode,
       selectedPlacementId: null,
+      popupTarget: null,
+      tapPlaceTarget: null,
       modalContainerId: null,
       mobileDrawer: 'none',
     })),
@@ -402,11 +438,31 @@ export const useCampStore = create<CampState>((set, get) => ({
   setGizmoMode: (gizmoMode) => set({ gizmoMode }),
   toggleXrayContainers: () =>
     set((s) => ({ xrayContainers: !s.xrayContainers })),
-  selectPlacement: (selectedPlacementId) => set({ selectedPlacementId }),
+  selectPlacement: (selectedPlacementId) =>
+    set((s) => ({
+      selectedPlacementId,
+      popupTarget: selectedPlacementId ? s.popupTarget : null,
+    })),
   selectHomeItem: (selectedHomeItemId) =>
-    set({ selectedHomeItemId, selectedHomeShelfId: null }),
+    set((s) => ({
+      selectedHomeItemId,
+      selectedHomeShelfId: null,
+      popupTarget: selectedHomeItemId ? s.popupTarget : null,
+    })),
   selectHomeShelf: (selectedHomeShelfId) =>
-    set({ selectedHomeShelfId, selectedHomeItemId: null }),
+    set({
+      selectedHomeShelfId,
+      selectedHomeItemId: null,
+      popupTarget: null,
+    }),
+  openPopup: (popupTarget) => set({ popupTarget }),
+  setTapPlaceTarget: (tapPlaceTarget) =>
+    set({
+      tapPlaceTarget,
+      popupTarget: tapPlaceTarget ? null : undefined,
+      mobileDrawer: 'none',
+    }),
+  setIsDragging3D: (isDragging3D) => set({ isDragging3D }),
   openContainerModal: (modalContainerId) => set({ modalContainerId }),
   setEditingGear: (editingGear) => set({ editingGear }),
 
@@ -490,6 +546,96 @@ export const useCampStore = create<CampState>((set, get) => ({
       }),
       isDirty: true,
     })),
+
+  batchUpdatePlacements: (updates) =>
+    set((s) => {
+      if (updates.length === 0) return s;
+      const byId = new Map(updates.map((u) => [u.id, u.patch]));
+      return {
+        placements: s.placements.map((p) => {
+          const patch = byId.get(p.id);
+          if (!patch) return p;
+          const gear = s.gearCatalog.find((g) => g.id === p.gear_id);
+          const lockGround =
+            p.mode === 'setup' &&
+            (gear?.shape_preset === 'shanty_r' || gear?.category === 'tent');
+          const next = { ...p, ...patch };
+          if (lockGround) {
+            next.pos_y = 0;
+          } else if (next.pos_y < 0) {
+            next.pos_y = 0;
+          }
+          return next;
+        }),
+        isDirty: true,
+      };
+    }),
+
+  storePlacementToWarehouse: async (placementId) => {
+    const { placements, homeItems, gearCatalog } = get();
+    const pl = placements.find((p) => p.id === placementId);
+    if (!pl) return;
+    const gear = gearCatalog.find((g) => g.id === pl.gear_id);
+
+    // Check whether a home_item already represents this gear
+    const linkedHomeId =
+      typeof pl.config?.homeItemId === 'string' ? pl.config.homeItemId : null;
+    const hasHomeItem =
+      (linkedHomeId && homeItems.some((h) => h.id === linkedHomeId)) ||
+      homeItems.some((h) => h.gear_id === pl.gear_id);
+
+    // Remove this placement from car/setup (promoting any nested children cleanly)
+    get().deletePlacement(pl.id);
+    set({ popupTarget: null });
+
+    if (!hasHomeItem && gear) {
+      await get().addHomeItem(gear.id, { displayState: 'packed' });
+    }
+    if (gear) {
+      get().showToast(`「${pl.label || gear.name}」を倉庫（家の収納）へ戻しました`);
+    }
+  },
+
+  addPlacementToOtherMode: (placementId) => {
+    const { placements, gearCatalog, activePreset } = get();
+    const pl = placements.find((p) => p.id === placementId);
+    if (!pl || !activePreset) return;
+    const gear = gearCatalog.find((g) => g.id === pl.gear_id);
+    if (!gear) return;
+
+    const targetMode: SimMode = pl.mode === 'loading' ? 'setup' : 'loading';
+    const existingTarget = placements.filter((p) => p.mode === targetMode);
+    const offset = (existingTarget.length % 5) * (targetMode === 'setup' ? 35 : 18) - 36;
+
+    const created: Placement = {
+      id: createUuid(),
+      preset_id: activePreset.id,
+      gear_id: gear.id,
+      mode: targetMode,
+      parent_placement_id: null,
+      label: pl.label || gear.name,
+      pos_x: Math.round(offset),
+      pos_y: 0,
+      pos_z: targetMode === 'setup' ? 140 : 0,
+      rot_y: 0,
+      color_override: pl.color_override,
+      is_lit: gear.is_light_source,
+      config:
+        gear.shape_preset === 'shanty_r'
+          ? { shantyPattern: 6, sideMesh: true }
+          : {},
+    };
+
+    set({
+      placements: [...placements, created],
+      isDirty: true,
+    });
+    get().showToast(
+      targetMode === 'setup'
+        ? `「${created.label}」を設営にも配置しました`
+        : `「${created.label}」を車載にも追加しました`
+    );
+  },
 
   rotatePlacementBy: (id, deltaDeg) =>
     set((s) => ({
@@ -711,6 +857,35 @@ export const useCampStore = create<CampState>((set, get) => ({
           err instanceof Error ? err.message : '収納アイテムの更新に失敗しました',
       }));
     }
+  },
+
+  batchUpdateHomeItems: async (updates, persist = true) => {
+    if (updates.length === 0) return;
+    const byId = new Map(updates.map((u) => [u.id, u.patch]));
+    set((s) => ({
+      homeItems: s.homeItems.map((it) => {
+        const patch = byId.get(it.id);
+        return patch ? { ...it, ...patch } : it;
+      }),
+    }));
+    if (!persist) return;
+
+    const currentItems = get().homeItems;
+    await Promise.all(
+      updates.map(async ({ id }) => {
+        const updated = currentItems.find((i) => i.id === id);
+        if (!updated) return;
+        const { id: _id, ...rest } = updated;
+        try {
+          await api.updateHomeItem(id, rest);
+        } catch (err) {
+          set({
+            errorMessage:
+              err instanceof Error ? err.message : '収納アイテムの保存に失敗しました',
+          });
+        }
+      })
+    );
   },
 
   deleteHomeItem: async (id) => {

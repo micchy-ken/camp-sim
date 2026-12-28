@@ -31,6 +31,8 @@ export function MobileChrome() {
     selectedPlacementId,
     selectedHomeItemId,
     selectedHomeShelfId,
+    popupTarget,
+    tapPlaceTarget,
     placements,
     gearCatalog,
     presets,
@@ -109,8 +111,12 @@ export function MobileChrome() {
         />
       )}
 
-      {/* Compact Quick Bar for Selected Gear in Loading/Setup on Mobile */}
-      {viewMode !== 'storage' && selectedPlacement && mobileDrawer === 'none' && (
+      {/* Compact Quick Bar for Selected Gear in Loading/Setup on Mobile (hidden while popup or tap-place is open) */}
+      {viewMode !== 'storage' &&
+        selectedPlacement &&
+        mobileDrawer === 'none' &&
+        !popupTarget &&
+        !tapPlaceTarget && (
         <div className="mobile-selected-bar">
           <span className="mobile-selected-name">
             {selectedPlacement.label || selectedGear?.name}
@@ -263,11 +269,11 @@ export function MobileChrome() {
         <button
           className={gizmoMode === 'rotate' ? 'active' : ''}
           onClick={() =>
-            setGizmoMode(gizmoMode === 'translate' ? 'rotate' : 'translate')
+            setGizmoMode(gizmoMode === 'rotate' ? 'none' : 'rotate')
           }
         >
           {gizmoMode === 'rotate' ? <RotateCw size={18} /> : <Move size={18} />}
-          <span>{gizmoMode === 'rotate' ? '回転中' : '移動中'}</span>
+          <span>{gizmoMode === 'rotate' ? '回転ギズモ' : 'D&D移動'}</span>
         </button>
 
         <button

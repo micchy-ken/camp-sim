@@ -7,6 +7,7 @@ import { ContainerModal } from './components/ui/ContainerModal';
 import { GearEditorModal } from './components/ui/GearEditorModal';
 import { HomeStorageView } from './components/ui/HomeStorageView';
 import { MobileChrome } from './components/ui/MobileChrome';
+import { GearActionPopup } from './components/ui/GearActionPopup';
 import { ApiKeyGate } from './components/ui/ApiKeyGate';
 import { CampCanvas } from './components/scene/CampCanvas';
 
@@ -25,6 +26,8 @@ export function App() {
     selectPlacement,
     selectHomeItem,
     selectHomeShelf,
+    openPopup,
+    setTapPlaceTarget,
     rotatePlacementBy,
     updateHomeItem,
     updateHomeShelf,
@@ -49,6 +52,8 @@ export function App() {
         selectPlacement(null);
         selectHomeItem(null);
         selectHomeShelf(null);
+        openPopup(null);
+        setTapPlaceTarget(null);
       } else if (key === 'q' || key === 'e') {
         const delta = key === 'q' ? -45 : 45;
         if (viewMode === 'storage') {
@@ -87,6 +92,8 @@ export function App() {
     selectPlacement,
     selectHomeItem,
     selectHomeShelf,
+    openPopup,
+    setTapPlaceTarget,
     rotatePlacementBy,
     updateHomeItem,
     updateHomeShelf,
@@ -110,6 +117,7 @@ export function App() {
         </main>
       )}
 
+      <GearActionPopup />
       <MobileChrome />
       <ContainerModal />
       <GearEditorModal />

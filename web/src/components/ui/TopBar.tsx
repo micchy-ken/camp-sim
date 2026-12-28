@@ -179,10 +179,10 @@ export function TopBar() {
           <button
             className={gizmoMode === 'none' ? 'active' : ''}
             onClick={() => setGizmoMode('none')}
-            title="選択のみ"
+            title="直接ドラッグ＆ドロップ移動"
           >
             <MousePointer size={13} />
-            選択
+            D&D
           </button>
           <button
             className={gizmoMode === 'translate' ? 'active' : ''}

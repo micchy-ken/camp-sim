@@ -31,8 +31,13 @@ export function CampCanvas() {
     selectedPlacementId,
     gizmoMode,
     xrayContainers,
+    isDragging3D,
+    tapPlaceTarget,
     selectPlacement,
-    updatePlacement,
+    openPopup,
+    batchUpdatePlacements,
+    setIsDragging3D,
+    setTapPlaceTarget,
   } = useCampStore();
 
   const [shantyStatus, setShantyStatus] = useState<'loaded' | 'fallback' | null>(
@@ -47,7 +52,9 @@ export function CampCanvas() {
   const shantyPlacement = useMemo(() => {
     if (mode !== 'setup') return undefined;
     return placements.find(
-      (p) => p.mode === 'setup' && gearById.get(p.gear_id)?.shape_preset === 'shanty_r'
+      (p) =>
+        p.mode === 'setup' &&
+        gearById.get(p.gear_id)?.shape_preset === 'shanty_r'
     );
   }, [mode, placements, gearById]);
 
@@ -65,16 +72,42 @@ export function CampCanvas() {
   const weather = activePreset?.weather ?? 'sunny';
   const timeOfDay = activePreset?.time_of_day ?? 'day';
 
+  const tapPlacePlacementId =
+    tapPlaceTarget?.kind === 'placement' ? tapPlaceTarget.id : null;
+  const tapPlaceLabel = tapPlacePlacementId
+    ? placements.find((p) => p.id === tapPlacePlacementId)?.label || 'ギア'
+    : null;
+
   return (
     <div className="canvas-wrapper">
+      {tapPlaceLabel && (
+        <div className="tap-place-banner">
+          <span>
+            「<strong>{tapPlaceLabel}</strong>」の移動先（床や他ギアの上）をタップしてください
+          </span>
+          <button
+            className="btn btn-xs"
+            onClick={() => setTapPlaceTarget(null)}
+          >
+            キャンセル
+          </button>
+        </div>
+      )}
+
       <Canvas
         shadows
         camera={{ position: [4.8, 3.8, 6.2], fov: 45, near: 0.05, far: 150 }}
-        onPointerMissed={() => selectPlacement(null)}
+        onPointerMissed={() => {
+          if (!tapPlacePlacementId) {
+            selectPlacement(null);
+            openPopup(null);
+          }
+        }}
       >
         <CameraRig mode={mode} />
         <OrbitControls
           makeDefault
+          enabled={!isDragging3D}
           enableDamping
           dampingFactor={0.08}
           maxPolarAngle={Math.PI / 2 - 0.03}
@@ -96,17 +129,26 @@ export function CampCanvas() {
           placements={placements}
           gearById={gearById}
           mode={mode}
+          cargoW={cargoW}
+          cargoD={cargoD}
+          cargoH={cargoH}
           timeOfDay={timeOfDay}
           selectedPlacementId={selectedPlacementId}
           gizmoMode={gizmoMode}
           xrayContainers={xrayContainers}
-          onSelect={selectPlacement}
-          onTransformEnd={(id, patch) => updatePlacement(id, patch)}
+          tapPlacePlacementId={tapPlacePlacementId}
+          onSelectAndPopup={(id) => {
+            selectPlacement(id);
+            openPopup({ kind: 'placement', id });
+          }}
+          onBatchUpdate={batchUpdatePlacements}
+          onDraggingChange={setIsDragging3D}
+          onTapPlaceComplete={() => setTapPlaceTarget(null)}
           onShantyStatus={setShantyStatus}
         />
       </Canvas>
 
-      {/* Bottom-left Viewport HUD */}
+      {/* Viewport HUD */}
       <div className="canvas-hud">
         <span className="hud-pill">
           {mode === 'loading'
@@ -126,8 +168,8 @@ export function CampCanvas() {
             夜モード: ランタン光源＆幕内透過光 ON
           </span>
         )}
-        <span className="hud-pill">
-          操作: G 移動 / R 回転 / Q・E ±45°回転
+        <span className="hud-pill desktop-only">
+          ドラッグで移動・積み重ね / クリックでスペック＆操作 / Q・E ±45°回転
         </span>
       </div>
     </div>

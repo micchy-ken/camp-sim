@@ -1,9 +1,11 @@
 import { useMemo } from 'react';
+import type { ThreeEvent } from '@react-three/fiber';
 import { getShelfTierTopCm, type HomeShelf } from '../../types';
 
 interface HomeShelfMeshProps {
   shelf: HomeShelf;
   isSelected: boolean;
+  onTierTap?: (tierIndex: number, e: ThreeEvent<MouseEvent>) => void;
 }
 
 const STYLE_COLORS = {
@@ -27,7 +29,11 @@ const STYLE_COLORS = {
   },
 };
 
-export function HomeShelfMesh({ shelf, isSelected }: HomeShelfMeshProps) {
+export function HomeShelfMesh({
+  shelf,
+  isSelected,
+  onTierTap,
+}: HomeShelfMeshProps) {
   const w = shelf.width_cm / 100;
   const d = shelf.depth_cm / 100;
   const h = shelf.height_cm / 100;
@@ -87,7 +93,18 @@ export function HomeShelfMesh({ shelf, isSelected }: HomeShelfMeshProps) {
       {tierTopsM.map((topM, idx) => (
         <group key={idx} position={[0, topM - plankThickness / 2, 0]}>
           {/* Wood / Metal Deck */}
-          <mesh castShadow receiveShadow>
+          <mesh
+            castShadow
+            receiveShadow
+            onClick={
+              onTierTap
+                ? (e) => {
+                    e.stopPropagation();
+                    onTierTap(idx, e);
+                  }
+                : undefined
+            }
+          >
             <boxGeometry args={[w - postSize * 0.6, plankThickness, d - 0.02]} />
             <meshStandardMaterial
               color={palette.plank}
