@@ -6,6 +6,9 @@ import { RightInspector } from './components/ui/RightInspector';
 import { ContainerModal } from './components/ui/ContainerModal';
 import { GearEditorModal } from './components/ui/GearEditorModal';
 import { HomeStorageView } from './components/ui/HomeStorageView';
+import { GearListView } from './components/ui/GearListView';
+import { StorageContainerModal } from './components/ui/StorageContainerModal';
+import { VehicleModal } from './components/ui/VehicleModal';
 import { MobileChrome } from './components/ui/MobileChrome';
 import { GearActionPopup } from './components/ui/GearActionPopup';
 import { ApiKeyGate } from './components/ui/ApiKeyGate';
@@ -109,6 +112,8 @@ export function App() {
 
       {viewMode === 'storage' ? (
         <HomeStorageView />
+      ) : viewMode === 'gearList' ? (
+        <GearListView />
       ) : (
         <main className="workspace">
           <LeftSidebar />
@@ -118,6 +123,8 @@ export function App() {
       )}
 
       <GearActionPopup />
+      <StorageContainerModal />
+      <VehicleModal />
       <MobileChrome />
       <ContainerModal />
       <GearEditorModal />

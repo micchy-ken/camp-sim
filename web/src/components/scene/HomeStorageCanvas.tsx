@@ -6,6 +6,7 @@ import { useCampStore } from '../../store/useCampStore';
 import {
   computeLoadedHomeItemMap,
   getShelfTierTopCm,
+  isStorageContainerGear,
   type GearItem,
   type GizmoMode,
   type HomeItem,
@@ -138,6 +139,7 @@ interface HomeSceneContentProps {
   selectedHomeShelfId: string | null;
   selectedHomeItemId: string | null;
   gizmoMode: GizmoMode;
+  showGhostStatus: boolean;
   tapPlaceHomeItemId: string | null;
   onSelectShelf: (id: string) => void;
   onSelectAndPopupItem: (id: string) => void;
@@ -158,6 +160,7 @@ function HomeSceneContent({
   selectedHomeShelfId,
   selectedHomeItemId,
   gizmoMode,
+  showGhostStatus,
   tapPlaceHomeItemId,
   onSelectShelf,
   onSelectAndPopupItem,
@@ -173,12 +176,23 @@ function HomeSceneContent({
     [homeShelves]
   );
 
-  const floorItems = useMemo(
+  // Only top-level home items (not nested inside an 大収納 / 中収納) render directly on shelves/floor!
+  const visibleHomeItems = useMemo(
     () =>
       homeItems.filter(
+        (it) =>
+          !it.parent_home_item_id ||
+          !homeItems.some((p) => p.id === it.parent_home_item_id)
+      ),
+    [homeItems]
+  );
+
+  const floorItems = useMemo(
+    () =>
+      visibleHomeItems.filter(
         (it) => !it.shelf_id || !shelfById.has(it.shelf_id)
       ),
-    [homeItems, shelfById]
+    [visibleHomeItems, shelfById]
   );
 
   const buildSpaceBoxes = useCallback(
@@ -626,14 +640,15 @@ function HomeSceneContent({
         </mesh>
       )}
 
-      {/* Shelves and their items */}
+      {/* Shelves and their top-level items */}
       {homeShelves.map((shelf) => (
         <HomeShelfNode3D
           key={shelf.id}
           shelf={shelf}
-          items={homeItems.filter((i) => i.shelf_id === shelf.id)}
+          items={visibleHomeItems.filter((i) => i.shelf_id === shelf.id)}
           gearById={gearById}
           loadedMap={loadedMap}
+          showGhostStatus={showGhostStatus}
           selectedShelfId={selectedHomeShelfId}
           selectedItemId={selectedHomeItemId}
           gizmoMode={gizmoMode}
@@ -671,7 +686,7 @@ function HomeSceneContent({
             item={item}
             gear={gear}
             isSelected={selectedHomeItemId === item.id}
-            isGhosted={loadedMap.has(item.id)}
+            isGhosted={showGhostStatus && loadedMap.has(item.id)}
             gizmoMode={gizmoMode}
             onPointerDown={(e) => handleItemPointerDown(item, undefined, e)}
             onGizmoEnd={(patch) => onBatchUpdateItems([{ id: item.id, patch }], true)}
@@ -778,6 +793,7 @@ function HomeShelfNode3D({
   items,
   gearById,
   loadedMap,
+  showGhostStatus,
   selectedShelfId,
   selectedItemId,
   gizmoMode,
@@ -791,6 +807,7 @@ function HomeShelfNode3D({
   items: HomeItem[];
   gearById: Map<string, GearItem>;
   loadedMap: Map<string, string>;
+  showGhostStatus: boolean;
   selectedShelfId: string | null;
   selectedItemId: string | null;
   gizmoMode: GizmoMode;
@@ -830,7 +847,7 @@ function HomeShelfNode3D({
               gear={gear}
               shelf={shelf}
               isSelected={selectedItemId === item.id}
-              isGhosted={loadedMap.has(item.id)}
+              isGhosted={showGhostStatus && loadedMap.has(item.id)}
               gizmoMode={gizmoMode}
               onPointerDown={(e) => onPointerDownItem(item, e)}
               onGizmoEnd={(patch) => onItemGizmoEnd(item.id, patch)}
@@ -879,12 +896,14 @@ export function HomeStorageCanvas() {
     selectedHomeItemId,
     selectedHomeShelfId,
     gizmoMode,
+    showGhostStatus,
     activePreset,
     isDragging3D,
     tapPlaceTarget,
     selectHomeItem,
     selectHomeShelf,
     openPopup,
+    openStorageModal,
     updateHomeShelf,
     batchUpdateHomeItems,
     setIsDragging3D,
@@ -958,11 +977,18 @@ export function HomeStorageCanvas() {
           selectedHomeShelfId={selectedHomeShelfId}
           selectedHomeItemId={selectedHomeItemId}
           gizmoMode={gizmoMode}
+          showGhostStatus={showGhostStatus}
           tapPlaceHomeItemId={tapPlaceHomeItemId}
           onSelectShelf={selectHomeShelf}
           onSelectAndPopupItem={(id) => {
             selectHomeItem(id);
-            openPopup({ kind: 'homeItem', id });
+            const it = homeItems.find((h) => h.id === id);
+            const g = it ? gearById.get(it.gear_id) : undefined;
+            if (it && isStorageContainerGear(g)) {
+              openStorageModal({ context: 'home', containerId: it.id });
+            } else {
+              openPopup({ kind: 'homeItem', id });
+            }
           }}
           onUpdateShelf={updateHomeShelf}
           onBatchUpdateItems={batchUpdateHomeItems}
@@ -974,13 +1000,11 @@ export function HomeStorageCanvas() {
       {/* Viewport HUD */}
       <div className="canvas-hud">
         <span className="hud-pill">
-          家の収納: 保管中 {atHomeCount} / 車載中（半透明）{carriedCount}
-        </span>
-        <span className="hud-pill">
-          半透明＝「{activePreset?.name ?? '現在プリセット'}」で車載中
+          家の収納: 保管中 {atHomeCount} / 車載中 {carriedCount}（
+          {showGhostStatus ? '半透明' : '通常表示'}）
         </span>
         <span className="hud-pill desktop-only">
-          ドラッグで移動・積み重ね / クリックでスペック＆操作
+          大/中収納クリックで中身モーダル / ドラッグで移動・積み重ね
         </span>
       </div>
     </div>

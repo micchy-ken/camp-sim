@@ -9,6 +9,8 @@ import type {
   LoadoutPresetDetail,
   LoadoutPresetSummary,
   Placement,
+  Vehicle,
+  VehicleInput,
 } from '../types';
 
 const DEFAULT_API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
@@ -106,6 +108,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   health: () =>
     request<{ status: string; db: string; authRequired?: boolean }>('/health'),
+
+  // Vehicles
+  listVehicles: () => request<Vehicle[]>('/vehicles'),
+  createVehicle: (data: VehicleInput) =>
+    request<Vehicle>('/vehicles', { method: 'POST', body: JSON.stringify(data) }),
+  updateVehicle: (id: string, data: VehicleInput) =>
+    request<Vehicle>(`/vehicles/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+  deleteVehicle: (id: string) =>
+    request<void>(`/vehicles/${id}`, { method: 'DELETE' }),
 
   // Gear Catalog
   listGear: () => request<GearItem[]>('/gear'),

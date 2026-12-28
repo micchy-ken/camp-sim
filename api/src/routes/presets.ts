@@ -9,9 +9,11 @@ presetsRouter.get('/', async (_req, res, next) => {
   try {
     const { rows } = await pool.query(
       `SELECT p.*,
+        v.name AS vehicle_name,
         (SELECT COUNT(*)::int FROM placements pl WHERE pl.preset_id = p.id AND pl.mode = 'loading') AS loading_count,
         (SELECT COUNT(*)::int FROM placements pl WHERE pl.preset_id = p.id AND pl.mode = 'setup') AS setup_count
        FROM loadout_presets p
+       LEFT JOIN vehicles v ON v.id = p.vehicle_id
        ORDER BY p.updated_at DESC, p.created_at DESC`
     );
     res.json(rows);
@@ -57,14 +59,15 @@ presetsRouter.post('/', async (req, res, next) => {
     const saved = await withTransaction(async (client) => {
       const presetRes = await client.query(
         `INSERT INTO loadout_presets (
-          name, description,
+          name, description, vehicle_id,
           cargo_w_cm, cargo_d_cm, cargo_h_cm,
           site_type, weather, time_of_day
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
         RETURNING *`,
         [
           data.name,
           data.description,
+          data.vehicle_id ?? null,
           data.cargo_w_cm,
           data.cargo_d_cm,
           data.cargo_h_cm,
@@ -135,18 +138,20 @@ presetsRouter.put('/:id', async (req, res, next) => {
         `UPDATE loadout_presets SET
           name = $2,
           description = $3,
-          cargo_w_cm = $4,
-          cargo_d_cm = $5,
-          cargo_h_cm = $6,
-          site_type = $7,
-          weather = $8,
-          time_of_day = $9
+          vehicle_id = $4,
+          cargo_w_cm = $5,
+          cargo_d_cm = $6,
+          cargo_h_cm = $7,
+          site_type = $8,
+          weather = $9,
+          time_of_day = $10
         WHERE id = $1
         RETURNING *`,
         [
           presetId,
           data.name,
           data.description,
+          data.vehicle_id ?? null,
           data.cargo_w_cm,
           data.cargo_d_cm,
           data.cargo_h_cm,

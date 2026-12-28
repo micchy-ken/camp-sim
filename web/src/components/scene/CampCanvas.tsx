@@ -2,7 +2,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import { useCampStore } from '../../store/useCampStore';
-import { SHANTY_PATTERNS, type ShantyConfig, type SimMode } from '../../types';
+import {
+  SHANTY_PATTERNS,
+  computeDeployedLoadingMap,
+  isStorageContainerGear,
+  type ShantyConfig,
+  type SimMode,
+} from '../../types';
 import { EnvironmentScene } from './EnvironmentScene';
 import { PlacementTree3D } from './PlacementTree3D';
 
@@ -26,15 +32,18 @@ export function CampCanvas() {
   const {
     mode,
     activePreset,
+    vehicles,
     placements,
     gearCatalog,
     selectedPlacementId,
     gizmoMode,
     xrayContainers,
+    showGhostStatus,
     isDragging3D,
     tapPlaceTarget,
     selectPlacement,
     openPopup,
+    openStorageModal,
     batchUpdatePlacements,
     setIsDragging3D,
     setTapPlaceTarget,
@@ -48,6 +57,15 @@ export function CampCanvas() {
     () => new Map(gearCatalog.map((g) => [g.id, g])),
     [gearCatalog]
   );
+
+  const deployedLoadingIds = useMemo(
+    () => new Set(computeDeployedLoadingMap(placements).keys()),
+    [placements]
+  );
+
+  const activeVehicle = activePreset?.vehicle_id
+    ? vehicles.find((v) => v.id === activePreset.vehicle_id)
+    : undefined;
 
   const shantyPlacement = useMemo(() => {
     if (mode !== 'setup') return undefined;
@@ -136,10 +154,18 @@ export function CampCanvas() {
           selectedPlacementId={selectedPlacementId}
           gizmoMode={gizmoMode}
           xrayContainers={xrayContainers}
+          showGhostStatus={showGhostStatus}
+          deployedLoadingIds={deployedLoadingIds}
           tapPlacePlacementId={tapPlacePlacementId}
           onSelectAndPopup={(id) => {
             selectPlacement(id);
-            openPopup({ kind: 'placement', id });
+            const pl = placements.find((p) => p.id === id);
+            const g = pl ? gearById.get(pl.gear_id) : undefined;
+            if (pl && isStorageContainerGear(g)) {
+              openStorageModal({ context: pl.mode, containerId: pl.id });
+            } else {
+              openPopup({ kind: 'placement', id });
+            }
           }}
           onBatchUpdate={batchUpdatePlacements}
           onDraggingChange={setIsDragging3D}
@@ -152,9 +178,15 @@ export function CampCanvas() {
       <div className="canvas-hud">
         <span className="hud-pill">
           {mode === 'loading'
-            ? `車載空間: ${cargoW} × ${cargoD} × ${cargoH} cm`
-            : `設営サイト: 10m × 10m`}
+            ? `${activeVehicle ? `${activeVehicle.name} ` : ''}車載: ${cargoW}×${cargoD}×${cargoH} cm`
+            : `キャンプ場: 10m × 10m`}
         </span>
+        {mode === 'loading' && deployedLoadingIds.size > 0 && (
+          <span className="hud-pill">
+            キャンプ場展開中: {deployedLoadingIds.size}個（
+            {showGhostStatus ? '半透明' : '通常表示'}）
+          </span>
+        )}
         {mode === 'setup' && shantyStatus && (
           <span className="hud-pill">
             シャンティR:{' '}

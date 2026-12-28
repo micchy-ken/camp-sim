@@ -47,10 +47,11 @@ gearRouter.post('/', async (req, res, next) => {
         packed_w_cm, packed_d_cm, packed_h_cm,
         deployed_w_cm, deployed_d_cm, deployed_h_cm,
         can_contain_loading, can_contain_setup,
+        storage_tier,
         is_light_source, light_color, light_intensity,
         owned_qty, home_location, notes
       ) VALUES (
-        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19
+        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20
       ) RETURNING *`,
       [
         g.name,
@@ -64,8 +65,9 @@ gearRouter.post('/', async (req, res, next) => {
         g.deployed_w_cm,
         g.deployed_d_cm,
         g.deployed_h_cm,
-        g.can_contain_loading,
-        g.can_contain_setup,
+        g.can_contain_loading || g.storage_tier === 'large' || g.storage_tier === 'medium',
+        g.can_contain_setup || g.storage_tier === 'large' || g.storage_tier === 'medium',
+        g.storage_tier,
         g.is_light_source,
         g.light_color,
         g.light_intensity,
@@ -104,12 +106,13 @@ gearRouter.put('/:id', async (req, res, next) => {
         deployed_h_cm = $12,
         can_contain_loading = $13,
         can_contain_setup = $14,
-        is_light_source = $15,
-        light_color = $16,
-        light_intensity = $17,
-        owned_qty = $18,
-        home_location = $19,
-        notes = $20
+        storage_tier = $15,
+        is_light_source = $16,
+        light_color = $17,
+        light_intensity = $18,
+        owned_qty = $19,
+        home_location = $20,
+        notes = $21
       WHERE id = $1
       RETURNING *`,
       [
@@ -125,8 +128,9 @@ gearRouter.put('/:id', async (req, res, next) => {
         g.deployed_w_cm,
         g.deployed_d_cm,
         g.deployed_h_cm,
-        g.can_contain_loading,
-        g.can_contain_setup,
+        g.can_contain_loading || g.storage_tier === 'large' || g.storage_tier === 'medium',
+        g.can_contain_setup || g.storage_tier === 'large' || g.storage_tier === 'medium',
+        g.storage_tier,
         g.is_light_source,
         g.light_color,
         g.light_intensity,

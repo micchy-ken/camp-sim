@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import { api, ApiError, setStoredApiKey } from '../api/client';
 import {
+  computeDeployedHomeItemMap,
+  computeDeployedLoadingMap,
   computeLoadedHomeItemMap,
   getShelfTierTopCm,
   isGroundLockedInSetup,
@@ -8,6 +10,7 @@ import {
   type ExportBundle,
   type GearInput,
   type GearItem,
+  type GearSpotMemory,
   type GizmoMode,
   type HomeItem,
   type HomeItemInput,
@@ -17,6 +20,8 @@ import {
   type NestingViewMode,
   type Placement,
   type SimMode,
+  type Vehicle,
+  type VehicleInput,
   type ViewMode,
 } from '../types';
 
@@ -42,6 +47,7 @@ interface CampState {
   isSaving: boolean;
   isDirty: boolean;
 
+  vehicles: Vehicle[];
   gearCatalog: GearItem[];
   presets: LoadoutPresetSummary[];
   activePreset: LoadoutPresetSummary | null;
@@ -54,6 +60,7 @@ interface CampState {
   nestingViewMode: NestingViewMode;
   gizmoMode: GizmoMode;
   xrayContainers: boolean;
+  showGhostStatus: boolean;
 
   selectedPlacementId: string | null;
   selectedHomeItemId: string | null;
@@ -62,6 +69,10 @@ interface CampState {
     | { kind: 'placement'; id: string }
     | { kind: 'homeItem'; id: string }
     | null;
+  storageModalTarget:
+    | { context: 'home' | 'loading' | 'setup'; containerId: string }
+    | null;
+  vehicleModalOpen: boolean;
   tapPlaceTarget:
     | { kind: 'placement'; id: string }
     | { kind: 'homeItem'; id: string }
@@ -77,8 +88,14 @@ interface CampState {
   setMobileDrawer: (drawer: 'none' | 'left' | 'right' | 'menu') => void;
   selectPreset: (presetId: string) => Promise<void>;
   saveActivePreset: () => Promise<void>;
-  createNewPreset: (name: string) => Promise<void>;
+  createNewPreset: (name: string, vehicleId?: string | null) => Promise<void>;
   deleteActivePreset: () => Promise<void>;
+
+  // Vehicles
+  setVehicleModalOpen: (open: boolean) => void;
+  saveVehicle: (input: VehicleInput, existingId?: string) => Promise<void>;
+  deleteVehicle: (id: string) => Promise<void>;
+  assignVehicleToActivePreset: (vehicleId: string | null) => void;
 
   // UI toggles
   setMode: (mode: SimMode) => void;
@@ -86,6 +103,7 @@ interface CampState {
   setNestingViewMode: (view: NestingViewMode) => void;
   setGizmoMode: (gizmo: GizmoMode) => void;
   toggleXrayContainers: () => void;
+  toggleShowGhostStatus: () => void;
   selectPlacement: (id: string | null) => void;
   selectHomeItem: (id: string | null) => void;
   selectHomeShelf: (id: string | null) => void;
@@ -94,6 +112,9 @@ interface CampState {
       | { kind: 'placement'; id: string }
       | { kind: 'homeItem'; id: string }
       | null
+  ) => void;
+  openStorageModal: (
+    target: { context: 'home' | 'loading' | 'setup'; containerId: string } | null
   ) => void;
   setTapPlaceTarget: (
     target:
@@ -114,6 +135,7 @@ interface CampState {
         LoadoutPresetSummary,
         | 'name'
         | 'description'
+        | 'vehicle_id'
         | 'cargo_w_cm'
         | 'cargo_d_cm'
         | 'cargo_h_cm'
@@ -144,9 +166,16 @@ interface CampState {
     gearId: string,
     opts?: {
       shelfId?: string | null;
+      parentHomeItemId?: string | null;
       tierIndex?: number;
       displayState?: DisplayState;
+      label?: string;
     }
+  ) => Promise<void>;
+  duplicateHomeItem: (homeItemId: string) => Promise<void>;
+  reparentHomeItem: (
+    homeItemId: string,
+    newParentHomeItemId: string | null
   ) => Promise<void>;
   updateHomeItem: (id: string, patch: Partial<HomeItemInput>) => Promise<void>;
   batchUpdateHomeItems: (
@@ -158,6 +187,9 @@ interface CampState {
     homeItemId: string,
     opts?: { alsoSetup?: boolean; loadingParentId?: string | null }
   ) => void;
+  toggleHomeItemDeployToCamp: (homeItemId: string) => void;
+  toggleLoadingPlacementDeployToCamp: (loadingPlacementId: string) => void;
+  rememberPlacementSpot: (placementId: string) => void;
   moveHomeItemToFloorDisplay: (homeItemId: string) => Promise<void>;
   moveHomeItemToShelf: (
     homeItemId: string,
@@ -215,6 +247,7 @@ export const useCampStore = create<CampState>((set, get) => ({
   isSaving: false,
   isDirty: false,
 
+  vehicles: [],
   gearCatalog: [],
   presets: [],
   activePreset: null,
@@ -227,11 +260,14 @@ export const useCampStore = create<CampState>((set, get) => ({
   nestingViewMode: 'tree',
   gizmoMode: 'none',
   xrayContainers: false,
+  showGhostStatus: true,
 
   selectedPlacementId: null,
   selectedHomeItemId: null,
   selectedHomeShelfId: null,
   popupTarget: null,
+  storageModalTarget: null,
+  vehicleModalOpen: false,
   tapPlaceTarget: null,
   isDragging3D: false,
   modalContainerId: null,
@@ -272,12 +308,14 @@ export const useCampStore = create<CampState>((set, get) => ({
       const authRequired = Boolean(health.authRequired);
       set({ authRequired });
 
-      const [gearCatalog, presets, homeData] = await Promise.all([
+      const [vehicles, gearCatalog, presets, homeData] = await Promise.all([
+        api.listVehicles(),
         api.listGear(),
         api.listPresets(),
         api.getHomeStorage(),
       ]);
       set({
+        vehicles,
         gearCatalog,
         presets,
         homeShelves: homeData.shelves,
@@ -338,6 +376,7 @@ export const useCampStore = create<CampState>((set, get) => ({
       const saved = await api.savePreset(activePreset.id, {
         name: activePreset.name,
         description: activePreset.description,
+        vehicle_id: activePreset.vehicle_id ?? null,
         cargo_w_cm: activePreset.cargo_w_cm,
         cargo_d_cm: activePreset.cargo_d_cm,
         cargo_h_cm: activePreset.cargo_h_cm,
@@ -364,16 +403,20 @@ export const useCampStore = create<CampState>((set, get) => ({
     }
   },
 
-  createNewPreset: async (name) => {
+  createNewPreset: async (name, vehicleId) => {
     const trimmed = name.trim();
     if (!trimmed) return;
+    const chosenVehicle = vehicleId
+      ? get().vehicles.find((v) => v.id === vehicleId)
+      : get().vehicles[0];
     try {
       const created = await api.createPreset({
         name: trimmed,
         description: '',
-        cargo_w_cm: 120,
-        cargo_d_cm: 100,
-        cargo_h_cm: 85,
+        vehicle_id: chosenVehicle?.id ?? null,
+        cargo_w_cm: chosenVehicle?.cargo_w_cm ?? 120,
+        cargo_d_cm: chosenVehicle?.cargo_d_cm ?? 100,
+        cargo_h_cm: chosenVehicle?.cargo_h_cm ?? 85,
         site_type: 'grass',
         weather: 'sunny',
         time_of_day: 'day',
@@ -389,11 +432,91 @@ export const useCampStore = create<CampState>((set, get) => ({
         modalContainerId: null,
         isDirty: false,
       });
-      get().showToast(`新規プリセット「${trimmed}」を作成しました`);
+      get().showToast(
+        chosenVehicle
+          ? `パッキング「${trimmed}」（${chosenVehicle.name}）を作成しました`
+          : `新規パッキング「${trimmed}」を作成しました`
+      );
     } catch (err) {
       set({
         errorMessage: err instanceof Error ? err.message : 'プリセット作成に失敗しました',
       });
+    }
+  },
+
+  setVehicleModalOpen: (vehicleModalOpen) => set({ vehicleModalOpen }),
+
+  saveVehicle: async (input, existingId) => {
+    try {
+      if (existingId) {
+        const updated = await api.updateVehicle(existingId, input);
+        set((s) => ({
+          vehicles: s.vehicles.map((v) => (v.id === existingId ? updated : v)),
+          activePreset:
+            s.activePreset && s.activePreset.vehicle_id === existingId
+              ? {
+                  ...s.activePreset,
+                  cargo_w_cm: updated.cargo_w_cm,
+                  cargo_d_cm: updated.cargo_d_cm,
+                  cargo_h_cm: updated.cargo_h_cm,
+                  vehicle_name: updated.name,
+                }
+              : s.activePreset,
+        }));
+        get().showToast(`車種「${updated.name}」を更新しました`);
+      } else {
+        const created = await api.createVehicle(input);
+        set((s) => ({ vehicles: [...s.vehicles, created] }));
+        get().showToast(`車種「${created.name}」を登録しました`);
+      }
+    } catch (err) {
+      set({
+        errorMessage: err instanceof Error ? err.message : '車種の保存に失敗しました',
+      });
+    }
+  },
+
+  deleteVehicle: async (id) => {
+    try {
+      await api.deleteVehicle(id);
+      set((s) => ({
+        vehicles: s.vehicles.filter((v) => v.id !== id),
+        activePreset:
+          s.activePreset && s.activePreset.vehicle_id === id
+            ? { ...s.activePreset, vehicle_id: null, vehicle_name: null }
+            : s.activePreset,
+      }));
+      get().showToast('車種を削除しました');
+    } catch (err) {
+      set({
+        errorMessage: err instanceof Error ? err.message : '車種の削除に失敗しました',
+      });
+    }
+  },
+
+  assignVehicleToActivePreset: (vehicleId) => {
+    const vehicle = vehicleId
+      ? get().vehicles.find((v) => v.id === vehicleId)
+      : undefined;
+    set((s) =>
+      s.activePreset
+        ? {
+            activePreset: {
+              ...s.activePreset,
+              vehicle_id: vehicle?.id ?? null,
+              vehicle_name: vehicle?.name ?? null,
+              cargo_w_cm: vehicle ? vehicle.cargo_w_cm : s.activePreset.cargo_w_cm,
+              cargo_d_cm: vehicle ? vehicle.cargo_d_cm : s.activePreset.cargo_d_cm,
+              cargo_h_cm: vehicle ? vehicle.cargo_h_cm : s.activePreset.cargo_h_cm,
+            },
+            isDirty: true,
+          }
+        : s
+    );
+    if (vehicle) {
+      get().showToast(
+        `車種を「${vehicle.name}」(${vehicle.cargo_w_cm}×${vehicle.cargo_d_cm}×${vehicle.cargo_h_cm}cm) に切替えました`
+      );
     }
   },
 
@@ -426,7 +549,8 @@ export const useCampStore = create<CampState>((set, get) => ({
   setViewMode: (viewMode) =>
     set((s) => ({
       viewMode,
-      mode: viewMode === 'storage' ? s.mode : viewMode,
+      mode:
+        viewMode === 'loading' || viewMode === 'setup' ? viewMode : s.mode,
       selectedPlacementId: null,
       popupTarget: null,
       tapPlaceTarget: null,
@@ -438,6 +562,13 @@ export const useCampStore = create<CampState>((set, get) => ({
   setGizmoMode: (gizmoMode) => set({ gizmoMode }),
   toggleXrayContainers: () =>
     set((s) => ({ xrayContainers: !s.xrayContainers })),
+  toggleShowGhostStatus: () =>
+    set((s) => ({ showGhostStatus: !s.showGhostStatus })),
+  openStorageModal: (storageModalTarget) =>
+    set({
+      storageModalTarget,
+      popupTarget: storageModalTarget ? null : undefined,
+    }),
   selectPlacement: (selectedPlacementId) =>
     set((s) => ({
       selectedPlacementId,
@@ -584,6 +715,8 @@ export const useCampStore = create<CampState>((set, get) => ({
       (linkedHomeId && homeItems.some((h) => h.id === linkedHomeId)) ||
       homeItems.some((h) => h.gear_id === pl.gear_id);
 
+    // Remember current spot before removing from car/setup
+    get().rememberPlacementSpot(pl.id);
     // Remove this placement from car/setup (promoting any nested children cleanly)
     get().deletePlacement(pl.id);
     set({ popupTarget: null });
@@ -701,6 +834,7 @@ export const useCampStore = create<CampState>((set, get) => ({
       ),
       isDirty: true,
     });
+    get().rememberPlacementSpot(id);
   },
 
   addHomeShelf: async (partial) => {
@@ -780,8 +914,10 @@ export const useCampStore = create<CampState>((set, get) => ({
     const gear = gearCatalog.find((g) => g.id === gearId);
     if (!gear) return;
 
-    const shelfId =
-      opts?.shelfId !== undefined
+    const parentHomeItemId = opts?.parentHomeItemId ?? null;
+    const shelfId = parentHomeItemId
+      ? null
+      : opts?.shelfId !== undefined
         ? opts.shelfId
         : homeShelves[0]?.id ?? null;
     const shelf = shelfId
@@ -789,17 +925,23 @@ export const useCampStore = create<CampState>((set, get) => ({
       : undefined;
     const tierIndex = opts?.tierIndex ?? 0;
     const displayState: DisplayState =
-      opts?.displayState ?? (shelf ? 'packed' : 'deployed');
+      opts?.displayState ?? (parentHomeItemId || shelf ? 'packed' : 'deployed');
 
     const sameSpotCount = homeItems.filter(
       (i) => i.shelf_id === (shelf?.id ?? null) && i.tier_index === tierIndex
     ).length;
 
+    const existingSameGear = homeItems.filter((i) => i.gear_id === gear.id).length;
+    const defaultLabel =
+      opts?.label ??
+      (existingSameGear > 0 ? `${gear.name} #${existingSameGear + 1}` : gear.name);
+
     const input: HomeItemInput = {
       gear_id: gear.id,
       shelf_id: shelf?.id ?? null,
+      parent_home_item_id: parentHomeItemId,
       tier_index: shelf ? Math.min(tierIndex, shelf.tiers - 1) : 0,
-      label: gear.name,
+      label: defaultLabel,
       display_state: displayState,
       pos_x: shelf
         ? Math.round(((sameSpotCount % 3) - 1) * Math.min(42, shelf.width_cm * 0.28))
@@ -813,6 +955,7 @@ export const useCampStore = create<CampState>((set, get) => ({
         gear.shape_preset === 'shanty_r'
           ? { shantyPattern: 6, sideMesh: true }
           : {},
+      memory: {},
     };
 
     try {
@@ -823,9 +966,11 @@ export const useCampStore = create<CampState>((set, get) => ({
         selectedHomeShelfId: null,
       }));
       get().showToast(
-        shelf
-          ? `「${gear.name}」を${shelf.name}に収納しました`
-          : `「${gear.name}」を展示スペースに配置しました`
+        parentHomeItemId
+          ? `「${defaultLabel}」を収納の中に追加しました`
+          : shelf
+            ? `「${defaultLabel}」を${shelf.name}に収納しました`
+            : `「${defaultLabel}」を展示スペースに配置しました`
       );
     } catch (err) {
       set({
@@ -833,6 +978,102 @@ export const useCampStore = create<CampState>((set, get) => ({
           err instanceof Error ? err.message : '収納アイテムの追加に失敗しました',
       });
     }
+  },
+
+  duplicateHomeItem: async (homeItemId) => {
+    const item = get().homeItems.find((i) => i.id === homeItemId);
+    if (!item) return;
+    await get().addHomeItem(item.gear_id, {
+      shelfId: item.shelf_id,
+      parentHomeItemId: item.parent_home_item_id ?? null,
+      tierIndex: item.tier_index,
+      displayState: item.display_state,
+    });
+  },
+
+  reparentHomeItem: async (homeItemId, newParentHomeItemId) => {
+    const { homeItems, homeShelves } = get();
+    if (homeItemId === newParentHomeItemId) return;
+
+    // Cycle check
+    if (newParentHomeItemId) {
+      let cur = homeItems.find((i) => i.id === newParentHomeItemId);
+      const seen = new Set<string>();
+      while (cur && cur.parent_home_item_id) {
+        if (cur.parent_home_item_id === homeItemId) {
+          get().showToast('循環参照になるため、子収納の中には入れられません');
+          return;
+        }
+        if (seen.has(cur.id)) break;
+        seen.add(cur.id);
+        cur = homeItems.find((i) => i.id === cur!.parent_home_item_id);
+      }
+    }
+
+    const item = homeItems.find((i) => i.id === homeItemId);
+    if (!item) return;
+
+    if (newParentHomeItemId) {
+      const parent = homeItems.find((i) => i.id === newParentHomeItemId);
+      await get().updateHomeItem(homeItemId, {
+        parent_home_item_id: newParentHomeItemId,
+        shelf_id: null,
+        display_state: 'packed',
+        pos_x: 0,
+        pos_y: 0,
+        pos_z: 0,
+      });
+      get().showToast(
+        `「${item.label}」を「${parent?.label ?? '収納'}」の中に入れました`
+      );
+    } else {
+      const defaultShelf = homeShelves[0];
+      await get().updateHomeItem(homeItemId, {
+        parent_home_item_id: null,
+        shelf_id: defaultShelf?.id ?? null,
+        tier_index: 0,
+        pos_x: 0,
+        pos_y: defaultShelf ? getShelfTierTopCm(defaultShelf, 0) : 0,
+        pos_z: defaultShelf ? 0 : 45,
+      });
+      get().showToast(`「${item.label}」を収納から外に出しました`);
+    }
+  },
+
+  rememberPlacementSpot: (placementId) => {
+    const { placements, homeItems } = get();
+    const pl = placements.find((p) => p.id === placementId);
+    if (!pl) return;
+
+    const linkedHomeId =
+      typeof pl.config?.homeItemId === 'string' ? pl.config.homeItemId : null;
+    const homeItem = linkedHomeId
+      ? homeItems.find((h) => h.id === linkedHomeId)
+      : undefined;
+    if (!homeItem) return;
+
+    const parentPl = pl.parent_placement_id
+      ? placements.find((p) => p.id === pl.parent_placement_id)
+      : undefined;
+    const parentHomeId =
+      parentPl && typeof parentPl.config?.homeItemId === 'string'
+        ? parentPl.config.homeItemId
+        : null;
+
+    const spot = {
+      parent_home_item_id: parentHomeId,
+      pos_x: pl.pos_x,
+      pos_y: pl.pos_y,
+      pos_z: pl.pos_z,
+      rot_y: pl.rot_y,
+    };
+
+    const nextMemory: GearSpotMemory = {
+      ...(homeItem.memory ?? {}),
+      ...(pl.mode === 'loading' ? { car: spot } : { camp: spot }),
+    };
+
+    void get().updateHomeItem(homeItem.id, { memory: nextMemory });
   },
 
   updateHomeItem: async (id, patch) => {
@@ -915,44 +1156,122 @@ export const useCampStore = create<CampState>((set, get) => ({
     const loadedMap = computeLoadedHomeItemMap(homeItems, placements);
     const existingLoadingId = loadedMap.get(homeItemId);
 
+    // Collect nested home descendants so moving a container moves its contents together!
+    const collectHomeDescendants = (rootId: string): HomeItem[] => {
+      const res: HomeItem[] = [];
+      const queue = [rootId];
+      const seen = new Set<string>([rootId]);
+      while (queue.length > 0) {
+        const cur = queue.shift()!;
+        for (const h of homeItems) {
+          if (h.parent_home_item_id === cur && !seen.has(h.id)) {
+            seen.add(h.id);
+            res.push(h);
+            queue.push(h.id);
+          }
+        }
+      }
+      return res;
+    };
+
     if (existingLoadingId) {
-      // Currently carried out -> return to home storage (solid again!)
+      // Remember current car spot before returning to House!
+      get().rememberPlacementSpot(existingLoadingId);
+      const desc = collectHomeDescendants(homeItemId);
+      const removeIds = new Set<string>([existingLoadingId]);
+      for (const d of desc) {
+        const lid = loadedMap.get(d.id);
+        if (lid) {
+          get().rememberPlacementSpot(lid);
+          removeIds.add(lid);
+        }
+      }
+
       const nextPlacements = placements
-        .filter((p) => p.id !== existingLoadingId)
+        .filter((p) => !removeIds.has(p.id))
         .map((p) =>
-          p.parent_placement_id === existingLoadingId
+          p.parent_placement_id && removeIds.has(p.parent_placement_id)
             ? { ...p, parent_placement_id: null }
             : p
         );
       set({ placements: nextPlacements, isDirty: true });
-      get().showToast(`「${item.label || gear.name}」を車載から家に戻しました`);
+      get().showToast(
+        desc.length > 0
+          ? `「${item.label}」と中身(${desc.length}個)を車載から家に戻しました`
+          : `「${item.label || gear.name}」を車載から家に戻しました`
+      );
       return;
     }
 
-    // Bring out to car -> becomes translucent on shelf!
-    const loadingParentId = opts?.loadingParentId ?? null;
+    // Bring out to car -> restore remembered car spot if available!
     const existingLoading = placements.filter((p) => p.mode === 'loading');
     const offset = (existingLoading.length % 5) * 18 - 36;
+    const memCar = item.memory?.car;
 
+    // Resolve remembered parent container in car if it's loaded
+    let resolvedParentLoadingId = opts?.loadingParentId ?? null;
+    if (!resolvedParentLoadingId && memCar?.parent_home_item_id) {
+      resolvedParentLoadingId = loadedMap.get(memCar.parent_home_item_id) ?? null;
+    } else if (!resolvedParentLoadingId && item.parent_home_item_id) {
+      resolvedParentLoadingId = loadedMap.get(item.parent_home_item_id) ?? null;
+    }
+
+    const rootLoadingId = createUuid();
     const newLoading: Placement = {
-      id: createUuid(),
+      id: rootLoadingId,
       preset_id: activePreset.id,
       gear_id: gear.id,
       mode: 'loading',
-      parent_placement_id: loadingParentId,
+      parent_placement_id: resolvedParentLoadingId,
       label: item.label || gear.name,
-      pos_x: loadingParentId ? 0 : offset,
-      pos_y: loadingParentId ? 4 : 0,
-      pos_z: loadingParentId ? 0 : 0,
-      rot_y: 0,
+      pos_x: memCar ? memCar.pos_x : resolvedParentLoadingId ? 0 : offset,
+      pos_y: memCar ? memCar.pos_y : resolvedParentLoadingId ? 4 : 0,
+      pos_z: memCar ? memCar.pos_z : 0,
+      rot_y: memCar ? memCar.rot_y : 0,
       color_override: item.color_override,
       is_lit: gear.is_light_source,
       config: { homeItemId: item.id },
     };
 
     const additions: Placement[] = [newLoading];
+    const homeToNewLoadingId = new Map<string, string>([[item.id, rootLoadingId]]);
+
+    // Also load any nested children inside this container!
+    const desc = collectHomeDescendants(homeItemId);
+    for (const child of desc) {
+      if (loadedMap.has(child.id)) continue;
+      const cg = gearCatalog.find((g) => g.id === child.gear_id);
+      if (!cg) continue;
+      const childLoadingId = createUuid();
+      homeToNewLoadingId.set(child.id, childLoadingId);
+      const pLoadingId =
+        (child.parent_home_item_id &&
+          (homeToNewLoadingId.get(child.parent_home_item_id) ??
+            loadedMap.get(child.parent_home_item_id))) ||
+        rootLoadingId;
+      additions.push({
+        id: childLoadingId,
+        preset_id: activePreset.id,
+        gear_id: cg.id,
+        mode: 'loading',
+        parent_placement_id: pLoadingId,
+        label: child.label || cg.name,
+        pos_x: 0,
+        pos_y: 4,
+        pos_z: 0,
+        rot_y: 0,
+        color_override: child.color_override,
+        is_lit: cg.is_light_source,
+        config: { homeItemId: child.id },
+      });
+    }
 
     if (opts?.alsoSetup) {
+      const memCamp = item.memory?.camp;
+      const deployedMap = computeDeployedHomeItemMap(homeItems, placements);
+      const campParentId = memCamp?.parent_home_item_id
+        ? deployedMap.get(memCamp.parent_home_item_id) ?? null
+        : null;
       const existingSetup = placements.filter((p) => p.mode === 'setup');
       const setupOffset = (existingSetup.length % 5) * 35 - 70;
       additions.push({
@@ -960,12 +1279,12 @@ export const useCampStore = create<CampState>((set, get) => ({
         preset_id: activePreset.id,
         gear_id: gear.id,
         mode: 'setup',
-        parent_placement_id: null,
+        parent_placement_id: campParentId,
         label: item.label || gear.name,
-        pos_x: setupOffset,
-        pos_y: 0,
-        pos_z: 140,
-        rot_y: 0,
+        pos_x: memCamp ? memCamp.pos_x : setupOffset,
+        pos_y: memCamp ? memCamp.pos_y : 0,
+        pos_z: memCamp ? memCamp.pos_z : 140,
+        rot_y: memCamp ? memCamp.rot_y : 0,
         color_override: item.color_override,
         is_lit: gear.is_light_source,
         config:
@@ -980,10 +1299,122 @@ export const useCampStore = create<CampState>((set, get) => ({
       isDirty: true,
     });
     get().showToast(
-      opts?.alsoSetup
-        ? `「${item.label || gear.name}」を車載＆設営へ持ち出しました（半透明表示）`
-        : `「${item.label || gear.name}」を車載へ持ち出しました（半透明表示）`
+      desc.length > 0
+        ? `「${item.label}」と中身(${desc.length}個)を車載へ積み込みました`
+        : memCar
+          ? `「${item.label || gear.name}」を前回の車載位置へ復元しました`
+          : `「${item.label || gear.name}」を車載へ持ち出しました`
     );
+  },
+
+  toggleHomeItemDeployToCamp: (homeItemId) => {
+    const { homeItems, placements, gearCatalog, activePreset } = get();
+    const item = homeItems.find((i) => i.id === homeItemId);
+    if (!item || !activePreset) return;
+    const gear = gearCatalog.find((g) => g.id === item.gear_id);
+    if (!gear) return;
+
+    const deployedMap = computeDeployedHomeItemMap(homeItems, placements);
+    const existingSetupId = deployedMap.get(homeItemId);
+
+    if (existingSetupId) {
+      // Remember camp spot before packing away!
+      get().rememberPlacementSpot(existingSetupId);
+      get().deletePlacement(existingSetupId);
+      get().showToast(`「${item.label || gear.name}」をキャンプ場から片付けました`);
+      return;
+    }
+
+    // Deploy to camp restoring remembered memory.camp spot!
+    const memCamp = item.memory?.camp;
+    const campParentId = memCamp?.parent_home_item_id
+      ? deployedMap.get(memCamp.parent_home_item_id) ?? null
+      : null;
+    const existingSetup = placements.filter((p) => p.mode === 'setup');
+    const setupOffset = (existingSetup.length % 5) * 35 - 70;
+
+    const newSetup: Placement = {
+      id: createUuid(),
+      preset_id: activePreset.id,
+      gear_id: gear.id,
+      mode: 'setup',
+      parent_placement_id: campParentId,
+      label: item.label || gear.name,
+      pos_x: memCamp ? memCamp.pos_x : setupOffset,
+      pos_y: memCamp ? memCamp.pos_y : 0,
+      pos_z: memCamp ? memCamp.pos_z : 140,
+      rot_y: memCamp ? memCamp.rot_y : 0,
+      color_override: item.color_override,
+      is_lit: gear.is_light_source,
+      config:
+        gear.shape_preset === 'shanty_r'
+          ? { shantyPattern: 6, sideMesh: true, homeItemId: item.id }
+          : { homeItemId: item.id },
+    };
+
+    set({
+      placements: [...placements, newSetup],
+      isDirty: true,
+    });
+    get().showToast(
+      memCamp
+        ? `「${item.label || gear.name}」を前回のキャンプ場位置へ展開しました`
+        : `「${item.label || gear.name}」をキャンプ場へ展開しました`
+    );
+  },
+
+  toggleLoadingPlacementDeployToCamp: (loadingPlacementId) => {
+    const { placements, homeItems, gearCatalog, activePreset } = get();
+    const loadingPl = placements.find(
+      (p) => p.id === loadingPlacementId && p.mode === 'loading'
+    );
+    if (!loadingPl || !activePreset) return;
+
+    const deployedLoadingMap = computeDeployedLoadingMap(placements);
+    const existingSetupId = deployedLoadingMap.get(loadingPlacementId);
+    if (existingSetupId) {
+      get().rememberPlacementSpot(existingSetupId);
+      get().deletePlacement(existingSetupId);
+      get().showToast(`「${loadingPl.label}」を車載へ片付けました`);
+      return;
+    }
+
+    const linkedHomeId =
+      typeof loadingPl.config?.homeItemId === 'string'
+        ? loadingPl.config.homeItemId
+        : null;
+    if (linkedHomeId && homeItems.some((h) => h.id === linkedHomeId)) {
+      get().toggleHomeItemDeployToCamp(linkedHomeId);
+      return;
+    }
+
+    const gear = gearCatalog.find((g) => g.id === loadingPl.gear_id);
+    if (!gear) return;
+    const existingSetup = placements.filter((p) => p.mode === 'setup');
+    const setupOffset = (existingSetup.length % 5) * 35 - 70;
+    const newSetup: Placement = {
+      id: createUuid(),
+      preset_id: activePreset.id,
+      gear_id: gear.id,
+      mode: 'setup',
+      parent_placement_id: null,
+      label: loadingPl.label || gear.name,
+      pos_x: setupOffset,
+      pos_y: 0,
+      pos_z: 140,
+      rot_y: 0,
+      color_override: loadingPl.color_override,
+      is_lit: gear.is_light_source,
+      config:
+        gear.shape_preset === 'shanty_r'
+          ? { shantyPattern: 6, sideMesh: true }
+          : {},
+    };
+    set({
+      placements: [...placements, newSetup],
+      isDirty: true,
+    });
+    get().showToast(`「${newSetup.label}」をキャンプ場へ展開しました`);
   },
 
   moveHomeItemToFloorDisplay: async (homeItemId) => {
@@ -1160,7 +1591,9 @@ export const useCampStore = create<CampState>((set, get) => ({
           gearCatalog: [...s.gearCatalog, created],
           editingGear: null,
         }));
-        get().showToast(`ギア「${created.name}」を追加しました`);
+        // Automatically register 1 owned instance in the House so every gear lives in Home Storage
+        await get().addHomeItem(created.id, { displayState: 'packed' });
+        get().showToast(`ギア「${created.name}」を登録し、家の収納に追加しました`);
       }
     } catch (err) {
       set({

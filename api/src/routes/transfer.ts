@@ -18,14 +18,16 @@ transferRouter.get('/export', async (req, res, next) => {
           presetId,
         ])
       : await pool.query('SELECT * FROM placements ORDER BY created_at ASC');
-    const [shelvesRes, homeItemsRes] = await Promise.all([
+    const [shelvesRes, homeItemsRes, vehiclesRes] = await Promise.all([
       pool.query('SELECT * FROM home_shelves ORDER BY created_at ASC'),
       pool.query('SELECT * FROM home_items ORDER BY created_at ASC'),
+      pool.query('SELECT * FROM vehicles ORDER BY created_at ASC'),
     ]);
 
     res.json({
       version: 1,
       exportedAt: new Date().toISOString(),
+      vehicles: vehiclesRes.rows,
       gear_catalog: gearRes.rows,
       loadout_presets: presetsRes.rows,
       placements: placementsRes.rows,
@@ -47,6 +49,7 @@ transferRouter.post('/import', async (req, res, next) => {
     }
     const {
       mode,
+      vehicles,
       gear_catalog,
       loadout_presets,
       placements,
@@ -60,7 +63,22 @@ transferRouter.post('/import', async (req, res, next) => {
         await client.query('DELETE FROM home_shelves');
         await client.query('DELETE FROM placements');
         await client.query('DELETE FROM loadout_presets');
+        await client.query('DELETE FROM vehicles');
         await client.query('DELETE FROM gear_catalog');
+      }
+
+      for (const v of vehicles) {
+        await client.query(
+          `INSERT INTO vehicles (id, name, cargo_w_cm, cargo_d_cm, cargo_h_cm, notes)
+           VALUES ($1,$2,$3,$4,$5,$6)
+           ON CONFLICT (id) DO UPDATE SET
+             name = EXCLUDED.name,
+             cargo_w_cm = EXCLUDED.cargo_w_cm,
+             cargo_d_cm = EXCLUDED.cargo_d_cm,
+             cargo_h_cm = EXCLUDED.cargo_h_cm,
+             notes = EXCLUDED.notes`,
+          [v.id, v.name, v.cargo_w_cm, v.cargo_d_cm, v.cargo_h_cm, v.notes]
+        );
       }
 
       for (const g of gear_catalog) {
@@ -70,10 +88,11 @@ transferRouter.post('/import', async (req, res, next) => {
             packed_w_cm, packed_d_cm, packed_h_cm,
             deployed_w_cm, deployed_d_cm, deployed_h_cm,
             can_contain_loading, can_contain_setup,
+            storage_tier,
             is_light_source, light_color, light_intensity,
             owned_qty, home_location, notes
           ) VALUES (
-            $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20
+            $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21
           )
           ON CONFLICT (id) DO UPDATE SET
             name = EXCLUDED.name,
@@ -89,6 +108,7 @@ transferRouter.post('/import', async (req, res, next) => {
             deployed_h_cm = EXCLUDED.deployed_h_cm,
             can_contain_loading = EXCLUDED.can_contain_loading,
             can_contain_setup = EXCLUDED.can_contain_setup,
+            storage_tier = EXCLUDED.storage_tier,
             is_light_source = EXCLUDED.is_light_source,
             light_color = EXCLUDED.light_color,
             light_intensity = EXCLUDED.light_intensity,
@@ -110,6 +130,7 @@ transferRouter.post('/import', async (req, res, next) => {
             g.deployed_h_cm,
             g.can_contain_loading,
             g.can_contain_setup,
+            g.storage_tier,
             g.is_light_source,
             g.light_color,
             g.light_intensity,
@@ -123,13 +144,14 @@ transferRouter.post('/import', async (req, res, next) => {
       for (const p of loadout_presets) {
         await client.query(
           `INSERT INTO loadout_presets (
-            id, name, description,
+            id, name, description, vehicle_id,
             cargo_w_cm, cargo_d_cm, cargo_h_cm,
             site_type, weather, time_of_day
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
           ON CONFLICT (id) DO UPDATE SET
             name = EXCLUDED.name,
             description = EXCLUDED.description,
+            vehicle_id = EXCLUDED.vehicle_id,
             cargo_w_cm = EXCLUDED.cargo_w_cm,
             cargo_d_cm = EXCLUDED.cargo_d_cm,
             cargo_h_cm = EXCLUDED.cargo_h_cm,
@@ -140,6 +162,7 @@ transferRouter.post('/import', async (req, res, next) => {
             p.id,
             p.name,
             p.description,
+            p.vehicle_id ?? null,
             p.cargo_w_cm,
             p.cargo_d_cm,
             p.cargo_h_cm,
@@ -221,15 +244,28 @@ transferRouter.post('/import', async (req, res, next) => {
         );
       }
 
-      for (const it of home_items) {
+      const orderedHome = sortPlacementsTopologically(
+        home_items.map((it) => ({
+          ...it,
+          parent_placement_id: it.parent_home_item_id ?? null,
+        }))
+      );
+      const validHomeIds = new Set(orderedHome.map((h) => h.id));
+
+      for (const it of orderedHome) {
+        const safeParent =
+          it.parent_home_item_id && validHomeIds.has(it.parent_home_item_id)
+            ? it.parent_home_item_id
+            : null;
         await client.query(
           `INSERT INTO home_items (
-            id, gear_id, shelf_id, tier_index, label, display_state,
-            pos_x, pos_y, pos_z, rot_y, color_override, is_lit, config
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+            id, gear_id, shelf_id, parent_home_item_id, tier_index, label, display_state,
+            pos_x, pos_y, pos_z, rot_y, color_override, is_lit, config, memory
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
           ON CONFLICT (id) DO UPDATE SET
             gear_id = EXCLUDED.gear_id,
             shelf_id = EXCLUDED.shelf_id,
+            parent_home_item_id = EXCLUDED.parent_home_item_id,
             tier_index = EXCLUDED.tier_index,
             label = EXCLUDED.label,
             display_state = EXCLUDED.display_state,
@@ -239,11 +275,13 @@ transferRouter.post('/import', async (req, res, next) => {
             rot_y = EXCLUDED.rot_y,
             color_override = EXCLUDED.color_override,
             is_lit = EXCLUDED.is_lit,
-            config = EXCLUDED.config`,
+            config = EXCLUDED.config,
+            memory = EXCLUDED.memory`,
           [
             it.id,
             it.gear_id,
             it.shelf_id ?? null,
+            safeParent,
             it.tier_index,
             it.label,
             it.display_state,
@@ -254,6 +292,7 @@ transferRouter.post('/import', async (req, res, next) => {
             it.color_override ?? null,
             it.is_lit,
             JSON.stringify(it.config ?? {}),
+            JSON.stringify(it.memory ?? {}),
           ]
         );
       }

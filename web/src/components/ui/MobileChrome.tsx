@@ -13,6 +13,8 @@ import {
   Eye,
   Lock,
   RefreshCw,
+  Truck,
+  EyeOff,
 } from 'lucide-react';
 import { useCampStore } from '../../store/useCampStore';
 import type { ExportBundle } from '../../types';
@@ -28,6 +30,11 @@ export function MobileChrome() {
     setGizmoMode,
     xrayContainers,
     toggleXrayContainers,
+    showGhostStatus,
+    toggleShowGhostStatus,
+    vehicles,
+    setVehicleModalOpen,
+    assignVehicleToActivePreset,
     selectedPlacementId,
     selectedHomeItemId,
     selectedHomeShelfId,
@@ -156,7 +163,46 @@ export function MobileChrome() {
 
           <div className="mobile-menu-body">
             <label className="field">
-              <span className="field-label">現在のプリセット</span>
+              <span className="field-label">車種（アクア / シエンタ 等）</span>
+              <div className="form-grid-2">
+                <select
+                  value={activePreset?.vehicle_id ?? ''}
+                  onChange={(e) =>
+                    assignVehicleToActivePreset(
+                      e.target.value ? e.target.value : null
+                    )
+                  }
+                  disabled={!activePreset}
+                >
+                  <option value="">カスタム寸法</option>
+                  {vehicles.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name} ({v.cargo_w_cm}×{v.cargo_d_cm}×{v.cargo_h_cm})
+                    </option>
+                  ))}
+                </select>
+                <button
+                  className="btn"
+                  onClick={() => {
+                    setMobileDrawer('none');
+                    setVehicleModalOpen(true);
+                  }}
+                >
+                  <Truck size={14} /> 車種管理
+                </button>
+              </div>
+            </label>
+
+            <button
+              className={`btn btn-full ${showGhostStatus ? 'btn-active' : ''}`}
+              onClick={() => toggleShowGhostStatus()}
+            >
+              {showGhostStatus ? <Eye size={14} /> : <EyeOff size={14} />}
+              持ち出し・展開中の半透明表示: {showGhostStatus ? 'ON' : 'OFF'}
+            </button>
+
+            <label className="field">
+              <span className="field-label">現在のパッキング（プリセット）</span>
               <select
                 value={activePreset?.id ?? ''}
                 onChange={(e) => {
@@ -257,6 +303,7 @@ export function MobileChrome() {
       )}
 
       {/* Mobile Bottom Navigation Bar */}
+      {viewMode !== 'gearList' && (
       <nav className="mobile-bottom-bar" aria-label="モバイル操作バー">
         <button
           className={mobileDrawer === 'left' ? 'active' : ''}
@@ -295,6 +342,7 @@ export function MobileChrome() {
           <span>メニュー</span>
         </button>
       </nav>
+      )}
     </>
   );
 }

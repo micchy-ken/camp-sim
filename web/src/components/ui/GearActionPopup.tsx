@@ -17,18 +17,22 @@ import {
   SlidersHorizontal,
   Trash2,
   Package,
+  PackageOpen,
 } from 'lucide-react';
 import { useCampStore } from '../../store/useCampStore';
 import {
   SHAPE_PRESET_LABELS,
+  computeDeployedLoadingMap,
   computeLoadedHomeItemMap,
   getShelfTierTopCm,
+  isStorageContainerGear,
 } from '../../types';
 
 export function GearActionPopup() {
   const {
     popupTarget,
     openPopup,
+    openStorageModal,
     setTapPlaceTarget,
     setMobileDrawer,
     setEditingGear,
@@ -47,6 +51,8 @@ export function GearActionPopup() {
     updateHomeItem,
     deleteHomeItem,
     toggleHomeItemCarryOut,
+    toggleHomeItemDeployToCamp,
+    toggleLoadingPlacementDeployToCamp,
     moveHomeItemToFloorDisplay,
     moveHomeItemToShelf,
   } = useCampStore();
@@ -59,6 +65,11 @@ export function GearActionPopup() {
   const loadedHomeMap = useMemo(
     () => computeLoadedHomeItemMap(homeItems, placements),
     [homeItems, placements]
+  );
+
+  const deployedLoadingMap = useMemo(
+    () => computeDeployedLoadingMap(placements),
+    [placements]
   );
 
   if (!popupTarget) return null;
@@ -137,6 +148,19 @@ export function GearActionPopup() {
 
         {/* Primary Actions */}
         <div className="gear-popup-actions">
+          {isStorageContainerGear(gear) && (
+            <button
+              className="btn btn-active btn-full"
+              onClick={() =>
+                openStorageModal({ context: 'home', containerId: item.id })
+              }
+            >
+              <PackageOpen size={14} />
+              収納の中身を編集する (
+              {homeItems.filter((h) => h.parent_home_item_id === item.id).length}個)
+            </button>
+          )}
+
           <button
             className={`btn btn-full ${isCarriedOut ? 'btn-amber' : 'btn-primary'}`}
             disabled={!activePreset}
@@ -162,9 +186,17 @@ export function GearActionPopup() {
               onClick={() => toggleHomeItemCarryOut(item.id, { alsoSetup: true })}
             >
               <Tent size={13} />
-              車載＋設営へ一括持ち出し
+              車載＋キャンプ場へ一括持ち出し
             </button>
           )}
+          <button
+            className="btn btn-xs btn-full"
+            disabled={!activePreset}
+            onClick={() => toggleHomeItemDeployToCamp(item.id)}
+          >
+            <Tent size={13} />
+            キャンプ場へワンクリック展開 / 片付け
+          </button>
 
           <div className="gear-popup-btn-row">
             <button
@@ -370,6 +402,42 @@ export function GearActionPopup() {
       {gear.notes && <p className="gear-popup-notes">{gear.notes}</p>}
 
       <div className="gear-popup-actions">
+        {(isStorageContainerGear(gear) ||
+          (pl.mode === 'setup' && gear.shape_preset === 'shanty_r')) && (
+          <button
+            className="btn btn-active btn-full"
+            onClick={() =>
+              openStorageModal({ context: pl.mode, containerId: pl.id })
+            }
+          >
+            <PackageOpen size={14} />
+            中身をモーダルで編集 (
+            {sameModePlacements.filter((p) => p.parent_placement_id === pl.id).length}個)
+          </button>
+        )}
+
+        {/* Deploy to Camp (1-click toggle when in Car) */}
+        {pl.mode === 'loading' ? (
+          <button
+            className={`btn btn-full ${
+              deployedLoadingMap.has(pl.id) ? 'btn-amber' : 'btn-primary'
+            }`}
+            onClick={() => toggleLoadingPlacementDeployToCamp(pl.id)}
+          >
+            <Tent size={14} />
+            {deployedLoadingMap.has(pl.id)
+              ? 'キャンプ場から車へ片付ける（実体化）'
+              : 'キャンプ場へワンクリック展開（半透明化）'}
+          </button>
+        ) : (
+          <button
+            className="btn btn-xs btn-full"
+            onClick={() => addPlacementToOtherMode(pl.id)}
+          >
+            <Car size={13} /> 車載にも追加する
+          </button>
+        )}
+
         {/* Move to Warehouse (Home Storage) */}
         <button
           className="btn btn-amber btn-full"
@@ -377,22 +445,6 @@ export function GearActionPopup() {
         >
           <Home size={14} />
           倉庫（家の収納）へ戻す
-        </button>
-
-        {/* Send to Setup / Loading */}
-        <button
-          className="btn btn-xs btn-full"
-          onClick={() => addPlacementToOtherMode(pl.id)}
-        >
-          {pl.mode === 'loading' ? (
-            <>
-              <Tent size={13} /> 設営サイトにも配置する
-            </>
-          ) : (
-            <>
-              <Car size={13} /> 車載にも追加する
-            </>
-          )}
         </button>
 
         {/* Nesting / Container / Shanty R Tent Placement */}

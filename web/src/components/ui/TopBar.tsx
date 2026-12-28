@@ -3,17 +3,20 @@ import {
   Home,
   Car,
   Tent,
+  ListTree,
   Save,
   Plus,
   Trash2,
   Download,
   Upload,
   Eye,
+  EyeOff,
   Move,
   RotateCw,
   MousePointer,
   RefreshCw,
   Lock,
+  Truck,
 } from 'lucide-react';
 import { useCampStore } from '../../store/useCampStore';
 import type { ExportBundle } from '../../types';
@@ -25,6 +28,7 @@ export function TopBar() {
     authRequired,
     viewMode,
     setViewMode,
+    vehicles,
     presets,
     activePreset,
     isDirty,
@@ -33,6 +37,10 @@ export function TopBar() {
     setGizmoMode,
     xrayContainers,
     toggleXrayContainers,
+    showGhostStatus,
+    toggleShowGhostStatus,
+    setVehicleModalOpen,
+    assignVehicleToActivePreset,
     init,
     selectPreset,
     saveActivePreset,
@@ -45,9 +53,12 @@ export function TopBar() {
   } = useCampStore();
 
   const handleNewPreset = async () => {
-    const name = window.prompt('新規プリセット名を入力してください', '週末キャンプ');
+    const name = window.prompt(
+      '新規パッキング名を入力してください（例: デュオA / ソロ冬）',
+      'デュオA'
+    );
     if (name) {
-      await createNewPreset(name);
+      await createNewPreset(name, activePreset?.vehicle_id ?? null);
     }
   };
 
@@ -102,44 +113,82 @@ export function TopBar() {
           <span>Camp 3D Sim</span>
         </div>
 
-        {/* Mode Switcher: Home Storage -> Loading -> Setup */}
-        <div className="segmented mode-segmented">
+        {/* 4-Screen Mode Switcher: 家 / 車 / キャンプ場 / ギア一覧 */}
+        <div className="segmented mode-segmented mode-segmented-4">
           <button
             className={viewMode === 'storage' ? 'active' : ''}
             onClick={() => setViewMode('storage')}
-            title="家の収納（倉庫）から車載へ持ち出し管理"
+            title="家の収納（倉庫）"
           >
-            <Home size={15} />
-            <span>家の収納</span>
+            <Home size={14} />
+            <span>家</span>
           </button>
           <button
             className={viewMode === 'loading' ? 'active' : ''}
             onClick={() => setViewMode('loading')}
+            title="車載パッキング"
           >
-            <Car size={15} />
-            <span>車載</span>
+            <Car size={14} />
+            <span>車</span>
           </button>
           <button
             className={viewMode === 'setup' ? 'active' : ''}
             onClick={() => setViewMode('setup')}
+            title="キャンプ場設営"
           >
-            <Tent size={15} />
-            <span>設営</span>
+            <Tent size={14} />
+            <span>キャンプ場</span>
+          </button>
+          <button
+            className={viewMode === 'gearList' ? 'active' : ''}
+            onClick={() => setViewMode('gearList')}
+            title="所有ギア一覧・ツリー管理"
+          >
+            <ListTree size={14} />
+            <span>ギア一覧</span>
           </button>
         </div>
       </div>
 
-      {/* Preset Controls */}
+      {/* Vehicle & Packing Preset Controls */}
       <div className="topbar-group topbar-save-group">
+        <select
+          className="select-compact desktop-only"
+          style={{ minWidth: 100 }}
+          value={activePreset?.vehicle_id ?? ''}
+          onChange={(e) =>
+            assignVehicleToActivePreset(e.target.value ? e.target.value : null)
+          }
+          disabled={!activePreset}
+          title="パッキングの車種を選択（アクア / シエンタ等）"
+        >
+          <option value="">車種: カスタム</option>
+          {vehicles.map((v) => (
+            <option key={v.id} value={v.id}>
+              {v.name}
+            </option>
+          ))}
+        </select>
+
+        <button
+          className="btn desktop-only"
+          onClick={() => setVehicleModalOpen(true)}
+          title="車種マスタ管理（アクア / シエンタ 等）"
+        >
+          <Truck size={14} />
+        </button>
+
         <select
           className="select-compact desktop-only"
           value={activePreset?.id ?? ''}
           onChange={(e) => selectPreset(e.target.value)}
           disabled={presets.length === 0}
+          title="パッキングプリセット切替"
         >
-          {presets.length === 0 && <option value="">プリセットなし</option>}
+          {presets.length === 0 && <option value="">パッキングなし</option>}
           {presets.map((p) => (
             <option key={p.id} value={p.id}>
+              {p.vehicle_name ? `[${p.vehicle_name}] ` : ''}
               {p.name}
             </option>
           ))}
@@ -175,41 +224,51 @@ export function TopBar() {
 
       {/* 3D Tools & JSON Transfer (Desktop) */}
       <div className="topbar-group desktop-only">
-        <div className="segmented">
-          <button
-            className={gizmoMode === 'none' ? 'active' : ''}
-            onClick={() => setGizmoMode('none')}
-            title="直接ドラッグ＆ドロップ移動"
-          >
-            <MousePointer size={13} />
-            D&D
-          </button>
-          <button
-            className={gizmoMode === 'translate' ? 'active' : ''}
-            onClick={() => setGizmoMode('translate')}
-            title="3D移動ギズモ (ショートカット: G)"
-          >
-            <Move size={13} />
-            移動
-          </button>
-          <button
-            className={gizmoMode === 'rotate' ? 'active' : ''}
-            onClick={() => setGizmoMode('rotate')}
-            title="3D回転ギズモ (ショートカット: R)"
-          >
-            <RotateCw size={13} />
-            回転
-          </button>
-        </div>
+        {viewMode !== 'gearList' && (
+          <div className="segmented">
+            <button
+              className={gizmoMode === 'none' ? 'active' : ''}
+              onClick={() => setGizmoMode('none')}
+              title="直接ドラッグ＆ドロップ移動"
+            >
+              <MousePointer size={13} />
+              D&D
+            </button>
+            <button
+              className={gizmoMode === 'translate' ? 'active' : ''}
+              onClick={() => setGizmoMode('translate')}
+              title="3D移動ギズモ (ショートカット: G)"
+            >
+              <Move size={13} />
+              移動
+            </button>
+            <button
+              className={gizmoMode === 'rotate' ? 'active' : ''}
+              onClick={() => setGizmoMode('rotate')}
+              title="3D回転ギズモ (ショートカット: R)"
+            >
+              <RotateCw size={13} />
+              回転
+            </button>
+          </div>
+        )}
 
-        {viewMode !== 'storage' && (
+        <button
+          className={`btn ${showGhostStatus ? 'btn-active' : ''}`}
+          onClick={toggleShowGhostStatus}
+          title="持ち出し中・展開中のギアを半透明表示 ON/OFF（OFF時は元の不透明表示）"
+        >
+          {showGhostStatus ? <Eye size={14} /> : <EyeOff size={14} />}
+          半透明:{showGhostStatus ? 'ON' : 'OFF'}
+        </button>
+
+        {viewMode === 'setup' && (
           <button
             className={`btn ${xrayContainers ? 'btn-active' : ''}`}
             onClick={toggleXrayContainers}
-            title="コンテナ・幕の透過表示切替"
+            title="幕の透過表示切替"
           >
-            <Eye size={14} />
-            透視
+            幕透視
           </button>
         )}
 

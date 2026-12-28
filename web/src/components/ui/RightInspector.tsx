@@ -12,6 +12,7 @@ import {
   Move,
   RotateCw,
   X,
+  Truck,
 } from 'lucide-react';
 import { useCampStore } from '../../store/useCampStore';
 import {
@@ -29,6 +30,7 @@ export function RightInspector() {
   const {
     mode,
     activePreset,
+    vehicles,
     placements,
     gearCatalog,
     selectedPlacementId,
@@ -36,6 +38,8 @@ export function RightInspector() {
     mobileDrawer,
     setMobileDrawer,
     setGizmoMode,
+    setVehicleModalOpen,
+    assignVehicleToActivePreset,
     updateActivePresetMeta,
     updatePlacement,
     rotatePlacementBy,
@@ -125,43 +129,72 @@ export function RightInspector() {
         </h3>
 
         {activePreset && mode === 'loading' && (
-          <div className="form-grid-3">
-            <label>
-              幅 W
-              <input
-                type="number"
-                min={40}
-                max={300}
-                value={activePreset.cargo_w_cm}
+          <div className="inspector-form">
+            <div className="field">
+              <div className="section-title-row" style={{ marginBottom: 4 }}>
+                <span className="field-label">車種（荷室テンプレート）</span>
+                <button
+                  className="btn btn-xs"
+                  onClick={() => setVehicleModalOpen(true)}
+                >
+                  <Truck size={12} /> 車種管理
+                </button>
+              </div>
+              <select
+                value={activePreset.vehicle_id ?? ''}
                 onChange={(e) =>
-                  updateActivePresetMeta({ cargo_w_cm: Number(e.target.value) || 120 })
+                  assignVehicleToActivePreset(
+                    e.target.value ? e.target.value : null
+                  )
                 }
-              />
-            </label>
-            <label>
-              奥行 D
-              <input
-                type="number"
-                min={40}
-                max={300}
-                value={activePreset.cargo_d_cm}
-                onChange={(e) =>
-                  updateActivePresetMeta({ cargo_d_cm: Number(e.target.value) || 100 })
-                }
-              />
-            </label>
-            <label>
-              高さ H
-              <input
-                type="number"
-                min={30}
-                max={200}
-                value={activePreset.cargo_h_cm}
-                onChange={(e) =>
-                  updateActivePresetMeta({ cargo_h_cm: Number(e.target.value) || 85 })
-                }
-              />
-            </label>
+              >
+                <option value="">カスタム寸法</option>
+                {vehicles.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.name} ({v.cargo_w_cm}×{v.cargo_d_cm}×{v.cargo_h_cm}cm)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="form-grid-3">
+              <label>
+                幅 W
+                <input
+                  type="number"
+                  min={40}
+                  max={300}
+                  value={activePreset.cargo_w_cm}
+                  onChange={(e) =>
+                    updateActivePresetMeta({ cargo_w_cm: Number(e.target.value) || 120 })
+                  }
+                />
+              </label>
+              <label>
+                奥行 D
+                <input
+                  type="number"
+                  min={40}
+                  max={300}
+                  value={activePreset.cargo_d_cm}
+                  onChange={(e) =>
+                    updateActivePresetMeta({ cargo_d_cm: Number(e.target.value) || 100 })
+                  }
+                />
+              </label>
+              <label>
+                高さ H
+                <input
+                  type="number"
+                  min={30}
+                  max={200}
+                  value={activePreset.cargo_h_cm}
+                  onChange={(e) =>
+                    updateActivePresetMeta({ cargo_h_cm: Number(e.target.value) || 85 })
+                  }
+                />
+              </label>
+            </div>
           </div>
         )}
 

@@ -4,6 +4,7 @@ import { TransformControls } from '@react-three/drei';
 import * as THREE from 'three';
 import {
   isGroundLockedInSetup,
+  isStorageContainerGear,
   type GearItem,
   type GizmoMode,
   type Placement,
@@ -31,6 +32,8 @@ interface PlacementTree3DProps {
   selectedPlacementId: string | null;
   gizmoMode: GizmoMode;
   xrayContainers: boolean;
+  showGhostStatus: boolean;
+  deployedLoadingIds: Set<string>;
   tapPlacePlacementId: string | null;
   onSelectAndPopup: (id: string) => void;
   onBatchUpdate: (updates: { id: string; patch: Partial<Placement> }[]) => void;
@@ -141,6 +144,8 @@ export function PlacementTree3D({
   selectedPlacementId,
   gizmoMode,
   xrayContainers,
+  showGhostStatus,
+  deployedLoadingIds,
   tapPlacePlacementId,
   onSelectAndPopup,
   onBatchUpdate,
@@ -495,6 +500,8 @@ export function PlacementTree3D({
           selectedPlacementId={selectedPlacementId}
           gizmoMode={gizmoMode}
           xrayContainers={xrayContainers}
+          showGhostStatus={showGhostStatus}
+          deployedLoadingIds={deployedLoadingIds}
           onPointerDownItem={handleItemPointerDown}
           onGizmoTransformEnd={(id, patch) => onBatchUpdate([{ id, patch }])}
           onShantyStatus={onShantyStatus}
@@ -513,6 +520,8 @@ interface PlacementNode3DProps {
   selectedPlacementId: string | null;
   gizmoMode: GizmoMode;
   xrayContainers: boolean;
+  showGhostStatus: boolean;
+  deployedLoadingIds: Set<string>;
   onPointerDownItem: (p: Placement, e: ThreeEvent<PointerEvent>) => void;
   onGizmoTransformEnd: (
     id: string,
@@ -530,6 +539,8 @@ function PlacementNode3D({
   selectedPlacementId,
   gizmoMode,
   xrayContainers,
+  showGhostStatus,
+  deployedLoadingIds,
   onPointerDownItem,
   onGizmoTransformEnd,
   onShantyStatus,
@@ -542,6 +553,10 @@ function PlacementNode3D({
     (p) => p.parent_placement_id === placement.id
   );
   const isSelected = selectedPlacementId === placement.id;
+  const isGhosted =
+    showGhostStatus && mode === 'loading' && deployedLoadingIds.has(placement.id);
+  const hideNestedChildren =
+    isStorageContainerGear(gear) && !xrayContainers;
   const hasLitLanternInside = hasDescendantLitLantern(
     placement.id,
     allPlacements,
@@ -577,25 +592,29 @@ function PlacementNode3D({
           xrayContainers={xrayContainers}
           hasChildren={children.length > 0}
           hasLitLanternInside={hasLitLanternInside}
+          ghosted={isGhosted}
           onShantyStatus={onShantyStatus}
         />
 
-        {children.map((child) => (
-          <PlacementNode3D
-            key={child.id}
-            placement={child}
-            allPlacements={allPlacements}
-            gearById={gearById}
-            mode={mode}
-            timeOfDay={timeOfDay}
-            selectedPlacementId={selectedPlacementId}
-            gizmoMode={gizmoMode}
-            xrayContainers={xrayContainers}
-            onPointerDownItem={onPointerDownItem}
-            onGizmoTransformEnd={onGizmoTransformEnd}
-            onShantyStatus={onShantyStatus}
-          />
-        ))}
+        {!hideNestedChildren &&
+          children.map((child) => (
+            <PlacementNode3D
+              key={child.id}
+              placement={child}
+              allPlacements={allPlacements}
+              gearById={gearById}
+              mode={mode}
+              timeOfDay={timeOfDay}
+              selectedPlacementId={selectedPlacementId}
+              gizmoMode={gizmoMode}
+              xrayContainers={xrayContainers}
+              showGhostStatus={showGhostStatus}
+              deployedLoadingIds={deployedLoadingIds}
+              onPointerDownItem={onPointerDownItem}
+              onGizmoTransformEnd={onGizmoTransformEnd}
+              onShantyStatus={onShantyStatus}
+            />
+          ))}
       </group>
 
       {isSelected && gizmoMode !== 'none' && groupObj && (

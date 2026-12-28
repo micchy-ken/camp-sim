@@ -5,8 +5,10 @@ import {
   COLOR_PALETTE,
   HOME_LOCATION_SUGGESTIONS,
   SHAPE_PRESET_LABELS,
+  STORAGE_TIER_LABELS,
   type GearInput,
   type ShapePreset,
+  type StorageTier,
 } from '../../types';
 
 const DEFAULT_GEAR: GearInput = {
@@ -21,6 +23,7 @@ const DEFAULT_GEAR: GearInput = {
   deployed_w_cm: 30,
   deployed_d_cm: 25,
   deployed_h_cm: 20,
+  storage_tier: 'item',
   can_contain_loading: false,
   can_contain_setup: false,
   is_light_source: false,
@@ -105,6 +108,32 @@ export function GearEditorModal() {
                 )}
               </select>
             </label>
+          </div>
+
+          <div className="field">
+            <span className="field-label">収納種別（大収納 / 中収納 / 通常ギア）</span>
+            <div className="chip-grid chip-grid-3">
+              {(['item', 'medium', 'large'] as StorageTier[]).map((t) => (
+                <button
+                  type="button"
+                  key={t}
+                  className={`chip ${form.storage_tier === t ? 'active' : ''}`}
+                  onClick={() =>
+                    setForm({
+                      ...form,
+                      storage_tier: t,
+                      can_contain_loading: t === 'large' || t === 'medium',
+                      can_contain_setup:
+                        t === 'large' ||
+                        t === 'medium' ||
+                        form.shape_preset === 'shanty_r',
+                    })
+                  }
+                >
+                  {STORAGE_TIER_LABELS[t]}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="field">

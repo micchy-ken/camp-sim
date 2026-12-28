@@ -9,8 +9,26 @@ export type ShapePreset =
   | 'cylinder';
 
 export type SimMode = 'loading' | 'setup';
-export type ViewMode = 'storage' | 'loading' | 'setup';
+export type ViewMode = 'storage' | 'loading' | 'setup' | 'gearList';
+export type StorageTier = 'large' | 'medium' | 'item';
 export type SiteType = 'grass' | 'gravel' | 'dirt' | 'wood_deck';
+
+export interface Vehicle {
+  id: string;
+  name: string;
+  cargo_w_cm: number;
+  cargo_d_cm: number;
+  cargo_h_cm: number;
+  notes: string;
+}
+
+export type VehicleInput = Omit<Vehicle, 'id'>;
+
+export const STORAGE_TIER_LABELS: Record<StorageTier, string> = {
+  large: '大収納',
+  medium: '中収納',
+  item: '通常ギア',
+};
 export type WeatherType = 'sunny' | 'cloudy' | 'rain';
 export type TimeOfDay = 'morning' | 'day' | 'evening' | 'night';
 export type NestingViewMode = 'tree' | 'modal';
@@ -29,6 +47,7 @@ export interface GearItem {
   deployed_w_cm: number;
   deployed_d_cm: number;
   deployed_h_cm: number;
+  storage_tier: StorageTier;
   can_contain_loading: boolean;
   can_contain_setup: boolean;
   is_light_source: boolean;
@@ -165,6 +184,8 @@ export interface LoadoutPresetSummary {
   id: string;
   name: string;
   description: string;
+  vehicle_id?: string | null;
+  vehicle_name?: string | null;
   cargo_w_cm: number;
   cargo_d_cm: number;
   cargo_h_cm: number;
@@ -198,10 +219,28 @@ export interface HomeShelf {
 
 export type HomeShelfInput = Omit<HomeShelf, 'id'>;
 
+export interface GearSpotMemory {
+  car?: {
+    parent_home_item_id: string | null;
+    pos_x: number;
+    pos_y: number;
+    pos_z: number;
+    rot_y: number;
+  };
+  camp?: {
+    parent_home_item_id: string | null;
+    pos_x: number;
+    pos_y: number;
+    pos_z: number;
+    rot_y: number;
+  };
+}
+
 export interface HomeItem {
   id: string;
   gear_id: string;
   shelf_id: string | null;
+  parent_home_item_id?: string | null;
   tier_index: number;
   label: string;
   display_state: DisplayState;
@@ -212,9 +251,114 @@ export interface HomeItem {
   color_override: string | null;
   is_lit: boolean;
   config?: Record<string, unknown>;
+  memory?: GearSpotMemory;
 }
 
 export type HomeItemInput = Omit<HomeItem, 'id'>;
+
+/** Whether a gear is an 大収納 or 中収納 container */
+export function isStorageContainerGear(gear: GearItem | undefined): boolean {
+  if (!gear) return false;
+  return (
+    gear.storage_tier === 'large' ||
+    gear.storage_tier === 'medium' ||
+    gear.can_contain_loading
+  );
+}
+
+/** Whether `parentGear` can hold `childGear` in storage/packing hierarchy */
+export function canTierContain(
+  parentGear: GearItem | undefined,
+  childGear: GearItem | undefined,
+  context: 'home' | 'loading' | 'setup'
+): boolean {
+  if (!parentGear || !childGear) return false;
+  if (context === 'setup' && parentGear.shape_preset === 'shanty_r') {
+    return childGear.shape_preset !== 'shanty_r';
+  }
+  const pTier = parentGear.storage_tier ?? (parentGear.can_contain_loading ? 'large' : 'item');
+  const cTier = childGear.storage_tier ?? (childGear.can_contain_loading ? 'medium' : 'item');
+  if (pTier === 'large') {
+    return cTier === 'medium' || cTier === 'item';
+  }
+  if (pTier === 'medium') {
+    return cTier === 'item';
+  }
+  return false;
+}
+
+/**
+ * Maps each `loading` Placement ID currently deployed to the campsite -> its `setup` Placement ID.
+ * Used to render deployed gear semi-transparent inside the Car (`loading`) view.
+ */
+export function computeDeployedLoadingMap(
+  placements: Placement[]
+): Map<string, string> {
+  const loading = placements.filter((p) => p.mode === 'loading');
+  const setup = placements.filter((p) => p.mode === 'setup');
+  const map = new Map<string, string>();
+  const usedSetupIds = new Set<string>();
+
+  // Pass 1: explicit link via homeItemId
+  for (const l of loading) {
+    const lHome =
+      typeof l.config?.homeItemId === 'string' ? l.config.homeItemId : null;
+    if (!lHome) continue;
+    const match = setup.find(
+      (s) =>
+        !usedSetupIds.has(s.id) &&
+        typeof s.config?.homeItemId === 'string' &&
+        s.config.homeItemId === lHome
+    );
+    if (match) {
+      map.set(l.id, match.id);
+      usedSetupIds.add(match.id);
+    }
+  }
+
+  // Pass 2: fallback match by gear_id
+  for (const l of loading) {
+    if (map.has(l.id)) continue;
+    const match = setup.find(
+      (s) => !usedSetupIds.has(s.id) && s.gear_id === l.gear_id
+    );
+    if (match) {
+      map.set(l.id, match.id);
+      usedSetupIds.add(match.id);
+    }
+  }
+
+  return map;
+}
+
+/** Maps each HomeItem ID -> its `setup` Placement ID in active preset */
+export function computeDeployedHomeItemMap(
+  homeItems: HomeItem[],
+  placements: Placement[]
+): Map<string, string> {
+  const setup = placements.filter((p) => p.mode === 'setup');
+  const map = new Map<string, string>();
+  const usedSetupIds = new Set<string>();
+
+  for (const s of setup) {
+    const linked =
+      typeof s.config?.homeItemId === 'string' ? s.config.homeItemId : null;
+    if (linked && !map.has(linked) && homeItems.some((h) => h.id === linked)) {
+      map.set(linked, s.id);
+      usedSetupIds.add(s.id);
+    }
+  }
+
+  for (const s of setup) {
+    if (usedSetupIds.has(s.id)) continue;
+    const match = homeItems.find((h) => h.gear_id === s.gear_id && !map.has(h.id));
+    if (match) {
+      map.set(match.id, s.id);
+      usedSetupIds.add(s.id);
+    }
+  }
+  return map;
+}
 
 /** Compute the top surface Y (in cm) of a given tier (0 = bottom) on a shelf */
 export function getShelfTierTopCm(
@@ -277,6 +421,7 @@ export function computeLoadedHomeItemMap(
 export interface ExportBundle {
   version: number;
   exportedAt: string;
+  vehicles?: Vehicle[];
   gear_catalog: GearItem[];
   loadout_presets: LoadoutPresetSummary[];
   placements: (Placement & { preset_id: string })[];

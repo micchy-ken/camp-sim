@@ -23,6 +23,8 @@ CREATE TABLE IF NOT EXISTS gear_catalog (
   deployed_d_cm NUMERIC(6,1) NOT NULL DEFAULT 30.0,
   deployed_h_cm NUMERIC(6,1) NOT NULL DEFAULT 30.0,
   -- 収納・配置・光源フラグ
+  storage_tier TEXT NOT NULL DEFAULT 'item'
+    CHECK (storage_tier IN ('large', 'medium', 'item')),
   can_contain_loading BOOLEAN NOT NULL DEFAULT FALSE,
   can_contain_setup BOOLEAN NOT NULL DEFAULT FALSE,
   is_light_source BOOLEAN NOT NULL DEFAULT FALSE,
@@ -36,12 +38,27 @@ CREATE TABLE IF NOT EXISTS gear_catalog (
 );
 
 -- =============================================================================
--- 2. loadout_presets : 積載＆設営プリセット
+-- 1b. vehicles : 車種マスタ（アクア / シエンタ等）
+-- =============================================================================
+CREATE TABLE IF NOT EXISTS vehicles (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name TEXT NOT NULL,
+  cargo_w_cm NUMERIC(6,1) NOT NULL DEFAULT 120.0,
+  cargo_d_cm NUMERIC(6,1) NOT NULL DEFAULT 100.0,
+  cargo_h_cm NUMERIC(6,1) NOT NULL DEFAULT 85.0,
+  notes TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- =============================================================================
+-- 2. loadout_presets : 積載＆設営プリセット（パッキング別）
 -- =============================================================================
 CREATE TABLE IF NOT EXISTS loadout_presets (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
+  vehicle_id UUID REFERENCES vehicles(id) ON DELETE SET NULL,
   -- 車載ラゲッジ空間サイズ (cm)
   cargo_w_cm NUMERIC(6,1) NOT NULL DEFAULT 120.0,
   cargo_d_cm NUMERIC(6,1) NOT NULL DEFAULT 100.0,
@@ -109,6 +126,7 @@ CREATE TABLE IF NOT EXISTS home_items (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   gear_id UUID NOT NULL REFERENCES gear_catalog(id) ON DELETE CASCADE,
   shelf_id UUID REFERENCES home_shelves(id) ON DELETE SET NULL,
+  parent_home_item_id UUID REFERENCES home_items(id) ON DELETE SET NULL,
   tier_index INTEGER NOT NULL DEFAULT 0,
   label TEXT NOT NULL DEFAULT '',
   display_state TEXT NOT NULL DEFAULT 'packed'
@@ -120,12 +138,14 @@ CREATE TABLE IF NOT EXISTS home_items (
   color_override TEXT,
   is_lit BOOLEAN NOT NULL DEFAULT FALSE,
   config JSONB NOT NULL DEFAULT '{}'::jsonb,
+  memory JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_home_items_shelf ON home_items(shelf_id);
 CREATE INDEX IF NOT EXISTS idx_home_items_gear ON home_items(gear_id);
+CREATE INDEX IF NOT EXISTS idx_home_items_parent ON home_items(parent_home_item_id);
 
 -- =============================================================================
 -- updated_at 自動更新トリガー
@@ -151,6 +171,11 @@ CREATE TRIGGER trg_loadout_presets_updated
 DROP TRIGGER IF EXISTS trg_placements_updated ON placements;
 CREATE TRIGGER trg_placements_updated
   BEFORE UPDATE ON placements
+  FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_vehicles_updated ON vehicles;
+CREATE TRIGGER trg_vehicles_updated
+  BEFORE UPDATE ON vehicles
   FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 DROP TRIGGER IF EXISTS trg_home_shelves_updated ON home_shelves;
@@ -245,6 +270,24 @@ INSERT INTO gear_catalog (
     56.0, 58.0, 68.0,
     FALSE, FALSE, FALSE, '#ffbe76', 0.00,
     'ロースタイル向け折りたたみチェア。'
+  )
+ON CONFLICT (id) DO NOTHING;
+
+-- 1b. 車種マスタ初期シード
+INSERT INTO vehicles (
+  id, name, cargo_w_cm, cargo_d_cm, cargo_h_cm, notes
+) VALUES
+  (
+    '70000000-0000-4000-8000-000000000001',
+    'アクア',
+    100.0, 72.0, 70.0,
+    'コンパクトハッチバック想定（後席倒し時は奥行を調整してください）'
+  ),
+  (
+    '70000000-0000-4000-8000-000000000002',
+    'シエンタ',
+    125.0, 115.0, 105.0,
+    'コンパクトミニバン想定（2列目後方ラゲッジ空間）'
   )
 ON CONFLICT (id) DO NOTHING;
 

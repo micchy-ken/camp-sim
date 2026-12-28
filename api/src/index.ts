@@ -7,6 +7,7 @@ import { gearRouter } from './routes/gear.js';
 import { presetsRouter } from './routes/presets.js';
 import { transferRouter } from './routes/transfer.js';
 import { homeRouter } from './routes/home.js';
+import { vehiclesRouter } from './routes/vehicles.js';
 
 const app = express();
 const port = Number(process.env.PORT || 4000);
@@ -146,6 +147,7 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
+app.use('/api/vehicles', vehiclesRouter);
 app.use('/api/gear', gearRouter);
 app.use('/api/presets', presetsRouter);
 app.use('/api/home', homeRouter);

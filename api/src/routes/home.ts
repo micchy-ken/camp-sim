@@ -114,13 +114,14 @@ homeRouter.post('/items', async (req, res, next) => {
     const it = parsed.data;
     const { rows } = await pool.query(
       `INSERT INTO home_items (
-        gear_id, shelf_id, tier_index, label, display_state,
-        pos_x, pos_y, pos_z, rot_y, color_override, is_lit, config
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+        gear_id, shelf_id, parent_home_item_id, tier_index, label, display_state,
+        pos_x, pos_y, pos_z, rot_y, color_override, is_lit, config, memory
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
       RETURNING *`,
       [
         it.gear_id,
         it.shelf_id ?? null,
+        it.parent_home_item_id ?? null,
         it.tier_index,
         it.label,
         it.display_state,
@@ -131,6 +132,7 @@ homeRouter.post('/items', async (req, res, next) => {
         it.color_override ?? null,
         it.is_lit,
         JSON.stringify(it.config ?? {}),
+        JSON.stringify(it.memory ?? {}),
       ]
     );
     res.status(201).json(rows[0]);
@@ -152,22 +154,25 @@ homeRouter.put('/items/:id', async (req, res, next) => {
       `UPDATE home_items SET
         gear_id = $2,
         shelf_id = $3,
-        tier_index = $4,
-        label = $5,
-        display_state = $6,
-        pos_x = $7,
-        pos_y = $8,
-        pos_z = $9,
-        rot_y = $10,
-        color_override = $11,
-        is_lit = $12,
-        config = $13
+        parent_home_item_id = $4,
+        tier_index = $5,
+        label = $6,
+        display_state = $7,
+        pos_x = $8,
+        pos_y = $9,
+        pos_z = $10,
+        rot_y = $11,
+        color_override = $12,
+        is_lit = $13,
+        config = $14,
+        memory = $15
       WHERE id = $1
       RETURNING *`,
       [
         req.params.id,
         it.gear_id,
         it.shelf_id ?? null,
+        it.parent_home_item_id ?? null,
         it.tier_index,
         it.label,
         it.display_state,
@@ -178,6 +183,7 @@ homeRouter.put('/items/:id', async (req, res, next) => {
         it.color_override ?? null,
         it.is_lit,
         JSON.stringify(it.config ?? {}),
+        JSON.stringify(it.memory ?? {}),
       ]
     );
     if (rows.length === 0) {

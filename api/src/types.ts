@@ -15,6 +15,16 @@ export const SITE_TYPES = ['grass', 'gravel', 'dirt', 'wood_deck'] as const;
 export const WEATHERS = ['sunny', 'cloudy', 'rain'] as const;
 export const TIMES_OF_DAY = ['morning', 'day', 'evening', 'night'] as const;
 export const MODES = ['loading', 'setup'] as const;
+export const STORAGE_TIERS = ['large', 'medium', 'item'] as const;
+
+export const vehicleInputSchema = z.object({
+  id: z.string().uuid().optional(),
+  name: z.string().min(1, '車種名は必須です'),
+  cargo_w_cm: z.number().positive().default(120),
+  cargo_d_cm: z.number().positive().default(100),
+  cargo_h_cm: z.number().positive().default(85),
+  notes: z.string().default(''),
+});
 
 export const gearInputSchema = z.object({
   id: z.string().uuid().optional(),
@@ -29,6 +39,7 @@ export const gearInputSchema = z.object({
   deployed_w_cm: z.number().positive(),
   deployed_d_cm: z.number().positive(),
   deployed_h_cm: z.number().positive(),
+  storage_tier: z.enum(STORAGE_TIERS).default('item'),
   can_contain_loading: z.boolean().default(false),
   can_contain_setup: z.boolean().default(false),
   is_light_source: z.boolean().default(false),
@@ -58,6 +69,7 @@ export const presetSaveSchema = z.object({
   id: z.string().uuid().optional(),
   name: z.string().min(1, 'プリセット名は必須です'),
   description: z.string().default(''),
+  vehicle_id: z.string().uuid().nullable().optional(),
   cargo_w_cm: z.number().positive().default(120),
   cargo_d_cm: z.number().positive().default(100),
   cargo_h_cm: z.number().positive().default(85),
@@ -87,6 +99,7 @@ export const homeItemInputSchema = z.object({
   id: z.string().uuid().optional(),
   gear_id: z.string().uuid(),
   shelf_id: z.string().uuid().nullable().default(null),
+  parent_home_item_id: z.string().uuid().nullable().optional().default(null),
   tier_index: z.number().int().min(0).max(5).default(0),
   label: z.string().default(''),
   display_state: z.enum(DISPLAY_STATES).default('packed'),
@@ -97,11 +110,16 @@ export const homeItemInputSchema = z.object({
   color_override: z.string().nullable().optional(),
   is_lit: z.boolean().default(false),
   config: z.record(z.unknown()).optional().default({}),
+  memory: z.record(z.unknown()).optional().default({}),
 });
 
 export const importPayloadSchema = z.object({
   version: z.number().optional().default(1),
   mode: z.enum(['merge', 'replace']).optional().default('merge'),
+  vehicles: z
+    .array(vehicleInputSchema.extend({ id: z.string().uuid() }))
+    .optional()
+    .default([]),
   gear_catalog: z.array(gearInputSchema.extend({ id: z.string().uuid() })).default([]),
   loadout_presets: z
     .array(
