@@ -14,6 +14,7 @@ interface ShantyRModelProps {
   hasLitLanternInside: boolean;
   xray: boolean;
   ghosted?: boolean;
+  snowDepthCm?: number;
   shantyConfig?: ShantyConfig;
   onModelStatus?: (status: 'loaded' | 'fallback') => void;
 }
@@ -156,6 +157,7 @@ export function ShantyRModel({
   hasLitLanternInside,
   xray,
   ghosted = false,
+  snowDepthCm = 0,
   shantyConfig,
   onModelStatus,
 }: ShantyRModelProps) {
@@ -359,6 +361,7 @@ export function ShantyRModel({
       hasLitLanternInside={hasLitLanternInside}
       xray={xray || ghosted}
       ghosted={ghosted}
+      snowDepthCm={snowDepthCm}
     />
   );
 }
@@ -375,6 +378,7 @@ interface ProceduralProps {
   hasLitLanternInside: boolean;
   xray: boolean;
   ghosted?: boolean;
+  snowDepthCm?: number;
 }
 
 function ShantyRProcedural({
@@ -389,6 +393,7 @@ function ShantyRProcedural({
   hasLitLanternInside,
   xray,
   ghosted = false,
+  snowDepthCm = 0,
 }: ProceduralProps) {
   // Proportions faithful to real ogawa Shanty R (260 x 450 x 215 cm)
   const hw = widthM / 2; // ~1.30m
@@ -765,13 +770,33 @@ function ShantyRProcedural({
         <meshStandardMaterial
           color={color}
           emissive={fabricEmissive}
-          emissiveIntensity={glowIntensity}
+          emissiveIntensity={effectiveGlow}
           roughness={0.78}
           transparent
           opacity={fabricOpacity}
           side={THREE.DoubleSide}
         />
       </mesh>
+
+      {/* Soft Snow Dusting Layer on Tent Roof when snowDepthCm > 0 */}
+      {snowDepthCm > 0 && !ghosted && (
+        <mesh
+          geometry={bodyGeoms.roofGeom}
+          position={[0, 0.014, 0]}
+          receiveShadow
+        >
+          <meshStandardMaterial
+            color={isNight ? '#a8bdd4' : '#f2f7fc'}
+            emissive={isNight && hasLitLanternInside ? '#ffae58' : '#000000'}
+            emissiveIntensity={isNight && hasLitLanternInside ? 0.25 : 0}
+            roughness={0.86}
+            transparent
+            opacity={Math.min(0.84, (snowDepthCm / 22) * 0.84)}
+            depthWrite={false}
+            side={THREE.FrontSide}
+          />
+        </mesh>
+      )}
 
       {/* Rear Side Walls (Always solid sand-beige flysheet covering the sleeping room) */}
       <mesh geometry={bodyGeoms.rearLeftGeom} castShadow receiveShadow>

@@ -11,8 +11,9 @@ export const SHAPE_PRESETS = [
   'cylinder',
 ] as const;
 
-export const SITE_TYPES = ['grass', 'gravel', 'dirt', 'wood_deck'] as const;
-export const WEATHERS = ['sunny', 'cloudy', 'rain'] as const;
+export const SITE_TYPES = ['grass', 'gravel', 'wood_chip', 'dirt', 'wood_deck'] as const;
+export const LOCATION_TYPES = ['meadow', 'forest', 'riverside'] as const;
+export const WEATHERS = ['sunny', 'cloudy', 'rain', 'snow'] as const;
 export const TIMES_OF_DAY = ['morning', 'day', 'evening', 'night'] as const;
 export const MODES = ['loading', 'setup'] as const;
 export const STORAGE_TIERS = ['large', 'medium', 'item'] as const;
@@ -74,8 +75,10 @@ export const presetSaveSchema = z.object({
   cargo_d_cm: z.number().positive().default(100),
   cargo_h_cm: z.number().positive().default(85),
   site_type: z.enum(SITE_TYPES).default('grass'),
+  location_type: z.enum(LOCATION_TYPES).default('meadow'),
   weather: z.enum(WEATHERS).default('sunny'),
   time_of_day: z.enum(TIMES_OF_DAY).default('day'),
+  snow_depth_cm: z.number().int().min(0).max(40).default(0),
   placements: z.array(placementInputSchema).optional(),
 });
 

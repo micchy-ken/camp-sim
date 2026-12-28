@@ -65,11 +65,15 @@ CREATE TABLE IF NOT EXISTS loadout_presets (
   cargo_h_cm NUMERIC(6,1) NOT NULL DEFAULT 85.0,
   -- 設営環境プリセット
   site_type TEXT NOT NULL DEFAULT 'grass'
-    CHECK (site_type IN ('grass', 'gravel', 'dirt', 'wood_deck')),
+    CHECK (site_type IN ('grass', 'gravel', 'wood_chip', 'dirt', 'wood_deck')),
+  location_type TEXT NOT NULL DEFAULT 'meadow'
+    CHECK (location_type IN ('meadow', 'forest', 'riverside')),
   weather TEXT NOT NULL DEFAULT 'sunny'
-    CHECK (weather IN ('sunny', 'cloudy', 'rain')),
+    CHECK (weather IN ('sunny', 'cloudy', 'rain', 'snow')),
   time_of_day TEXT NOT NULL DEFAULT 'day'
     CHECK (time_of_day IN ('morning', 'day', 'evening', 'night')),
+  snow_depth_cm INTEGER NOT NULL DEFAULT 0
+    CHECK (snow_depth_cm BETWEEN 0 AND 40),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

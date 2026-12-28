@@ -11,7 +11,8 @@ export type ShapePreset =
 export type SimMode = 'loading' | 'setup';
 export type ViewMode = 'storage' | 'loading' | 'setup' | 'gearList';
 export type StorageTier = 'large' | 'medium' | 'item';
-export type SiteType = 'grass' | 'gravel' | 'dirt' | 'wood_deck';
+export type SiteType = 'grass' | 'gravel' | 'wood_chip' | 'dirt' | 'wood_deck';
+export type LocationType = 'meadow' | 'forest' | 'riverside';
 
 export interface Vehicle {
   id: string;
@@ -29,7 +30,7 @@ export const STORAGE_TIER_LABELS: Record<StorageTier, string> = {
   medium: '中収納',
   item: '通常ギア',
 };
-export type WeatherType = 'sunny' | 'cloudy' | 'rain';
+export type WeatherType = 'sunny' | 'cloudy' | 'rain' | 'snow';
 export type TimeOfDay = 'morning' | 'day' | 'evening' | 'night';
 export type NestingViewMode = 'tree' | 'modal';
 export type GizmoMode = 'none' | 'translate' | 'rotate';
@@ -190,7 +191,9 @@ export interface LoadoutPresetSummary {
   cargo_d_cm: number;
   cargo_h_cm: number;
   site_type: SiteType;
+  location_type?: LocationType;
   weather: WeatherType;
+  snow_depth_cm?: number;
   time_of_day: TimeOfDay;
   loading_count?: number;
   setup_count?: number;

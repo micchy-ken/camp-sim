@@ -3,6 +3,10 @@ import {
   Sun,
   Cloud,
   CloudRain,
+  Snowflake,
+  Trees,
+  Waves,
+  Mountain,
   Sunrise,
   Sunset,
   Moon,
@@ -19,6 +23,7 @@ import {
   COLOR_PALETTE,
   SHANTY_PATTERNS,
   isGroundLockedInSetup,
+  type LocationType,
   type ShantyConfig,
   type ShantyPatternId,
   type SiteType,
@@ -201,12 +206,37 @@ export function RightInspector() {
         {activePreset && mode === 'setup' && (
           <div className="env-controls">
             <div className="field">
-              <span className="field-label">サイト種別</span>
+              <span className="field-label">ロケーション（景色）</span>
+              <div className="chip-grid chip-grid-3">
+                {(
+                  [
+                    ['meadow', '草原', <Mountain size={13} key="me" />],
+                    ['forest', '森林', <Trees size={13} key="fo" />],
+                    ['riverside', '川辺', <Waves size={13} key="ri" />],
+                  ] as [LocationType, string, ReactNode][]
+                ).map(([val, label, icon]) => (
+                  <button
+                    key={val}
+                    className={`chip ${
+                      (activePreset.location_type ?? 'meadow') === val ? 'active' : ''
+                    }`}
+                    onClick={() => updateActivePresetMeta({ location_type: val })}
+                  >
+                    {icon}
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="field">
+              <span className="field-label">地面タイプ</span>
               <div className="chip-grid">
                 {(
                   [
-                    ['grass', '芝'],
+                    ['grass', '芝・草原'],
                     ['gravel', '砂利'],
+                    ['wood_chip', 'ウッドチップ'],
                     ['dirt', '土'],
                     ['wood_deck', 'ウッドデッキ'],
                   ] as [SiteType, string][]
@@ -224,24 +254,67 @@ export function RightInspector() {
 
             <div className="field">
               <span className="field-label">天気</span>
-              <div className="chip-grid chip-grid-3">
+              <div className="chip-grid">
                 {(
                   [
                     ['sunny', '晴れ', <Sun size={13} key="s" />],
                     ['cloudy', '曇り', <Cloud size={13} key="c" />],
                     ['rain', '雨', <CloudRain size={13} key="r" />],
+                    ['snow', '雪', <Snowflake size={13} key="sn" />],
                   ] as [WeatherType, string, ReactNode][]
                 ).map(([val, label, icon]) => (
                   <button
                     key={val}
                     className={`chip ${activePreset.weather === val ? 'active' : ''}`}
-                    onClick={() => updateActivePresetMeta({ weather: val })}
+                    onClick={() =>
+                      updateActivePresetMeta({
+                        weather: val,
+                        ...(val === 'snow' && (activePreset.snow_depth_cm ?? 0) === 0
+                          ? { snow_depth_cm: 12 }
+                          : {}),
+                      })
+                    }
                   >
                     {icon}
                     {label}
                   </button>
                 ))}
               </div>
+            </div>
+
+            <div className="field">
+              <div className="section-title-row" style={{ marginBottom: 4 }}>
+                <span className="field-label">
+                  積雪量: {activePreset.snow_depth_cm ?? 0} cm
+                </span>
+                <div style={{ display: 'flex', gap: 4 }}>
+                  {[0, 5, 15, 30].map((cm) => (
+                    <button
+                      key={cm}
+                      className={`btn btn-xs ${
+                        (activePreset.snow_depth_cm ?? 0) === cm ? 'btn-active' : ''
+                      }`}
+                      onClick={() =>
+                        updateActivePresetMeta({ snow_depth_cm: cm })
+                      }
+                    >
+                      {cm === 0 ? 'なし' : `${cm}cm`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={30}
+                step={1}
+                value={activePreset.snow_depth_cm ?? 0}
+                onChange={(e) =>
+                  updateActivePresetMeta({
+                    snow_depth_cm: Number(e.target.value),
+                  })
+                }
+              />
             </div>
 
             <div className="field">

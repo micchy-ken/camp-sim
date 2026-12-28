@@ -87,8 +87,10 @@ export function CampCanvas() {
   const cargoD = activePreset?.cargo_d_cm ?? 100;
   const cargoH = activePreset?.cargo_h_cm ?? 85;
   const siteType = activePreset?.site_type ?? 'grass';
+  const locationType = activePreset?.location_type ?? 'meadow';
   const weather = activePreset?.weather ?? 'sunny';
   const timeOfDay = activePreset?.time_of_day ?? 'day';
+  const snowDepthCm = activePreset?.snow_depth_cm ?? 0;
 
   const tapPlacePlacementId =
     tapPlaceTarget?.kind === 'placement' ? tapPlaceTarget.id : null;
@@ -139,8 +141,10 @@ export function CampCanvas() {
           cargoD={cargoD}
           cargoH={cargoH}
           siteType={siteType}
+          locationType={locationType}
           weather={weather}
           timeOfDay={timeOfDay}
+          snowDepthCm={snowDepthCm}
         />
 
         <PlacementTree3D
@@ -151,6 +155,7 @@ export function CampCanvas() {
           cargoD={cargoD}
           cargoH={cargoH}
           timeOfDay={timeOfDay}
+          snowDepthCm={snowDepthCm}
           selectedPlacementId={selectedPlacementId}
           gizmoMode={gizmoMode}
           xrayContainers={xrayContainers}

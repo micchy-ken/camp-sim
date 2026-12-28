@@ -11,6 +11,7 @@ interface GearMeshProps {
   hasChildren: boolean;
   hasLitLanternInside: boolean;
   ghosted?: boolean;
+  snowDepthCm?: number;
   onShantyStatus?: (status: 'loaded' | 'fallback') => void;
 }
 
@@ -24,6 +25,7 @@ export function GearMesh({
   hasChildren,
   hasLitLanternInside,
   ghosted = false,
+  snowDepthCm = 0,
   onShantyStatus,
 }: GearMeshProps) {
   const w = (mode === 'loading' ? gear.packed_w_cm : gear.deployed_w_cm) / 100;
@@ -92,6 +94,7 @@ export function GearMesh({
             hasLitLanternInside={hasLitLanternInside}
             xray={shouldXray}
             ghosted={ghosted}
+            snowDepthCm={snowDepthCm}
             shantyConfig={placement.config as ShantyConfig | undefined}
             onModelStatus={onShantyStatus}
           />

@@ -140,8 +140,10 @@ interface CampState {
         | 'cargo_d_cm'
         | 'cargo_h_cm'
         | 'site_type'
+        | 'location_type'
         | 'weather'
         | 'time_of_day'
+        | 'snow_depth_cm'
       >
     >
   ) => void;
@@ -381,8 +383,10 @@ export const useCampStore = create<CampState>((set, get) => ({
         cargo_d_cm: activePreset.cargo_d_cm,
         cargo_h_cm: activePreset.cargo_h_cm,
         site_type: activePreset.site_type,
+        location_type: activePreset.location_type ?? 'meadow',
         weather: activePreset.weather,
         time_of_day: activePreset.time_of_day,
+        snow_depth_cm: activePreset.snow_depth_cm ?? 0,
         placements,
       });
       const presets = await api.listPresets();
@@ -418,8 +422,10 @@ export const useCampStore = create<CampState>((set, get) => ({
         cargo_d_cm: chosenVehicle?.cargo_d_cm ?? 100,
         cargo_h_cm: chosenVehicle?.cargo_h_cm ?? 85,
         site_type: 'grass',
+        location_type: 'meadow',
         weather: 'sunny',
         time_of_day: 'day',
+        snow_depth_cm: 0,
         placements: [],
       });
       const presets = await api.listPresets();

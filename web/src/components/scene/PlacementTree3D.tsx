@@ -29,6 +29,7 @@ interface PlacementTree3DProps {
   cargoD: number;
   cargoH: number;
   timeOfDay: TimeOfDay;
+  snowDepthCm: number;
   selectedPlacementId: string | null;
   gizmoMode: GizmoMode;
   xrayContainers: boolean;
@@ -141,6 +142,7 @@ export function PlacementTree3D({
   cargoD,
   cargoH,
   timeOfDay,
+  snowDepthCm,
   selectedPlacementId,
   gizmoMode,
   xrayContainers,
@@ -497,6 +499,7 @@ export function PlacementTree3D({
           gearById={gearById}
           mode={mode}
           timeOfDay={timeOfDay}
+          snowDepthCm={snowDepthCm}
           selectedPlacementId={selectedPlacementId}
           gizmoMode={gizmoMode}
           xrayContainers={xrayContainers}
@@ -517,6 +520,7 @@ interface PlacementNode3DProps {
   gearById: Map<string, GearItem>;
   mode: SimMode;
   timeOfDay: TimeOfDay;
+  snowDepthCm: number;
   selectedPlacementId: string | null;
   gizmoMode: GizmoMode;
   xrayContainers: boolean;
@@ -536,6 +540,7 @@ function PlacementNode3D({
   gearById,
   mode,
   timeOfDay,
+  snowDepthCm,
   selectedPlacementId,
   gizmoMode,
   xrayContainers,
@@ -593,6 +598,7 @@ function PlacementNode3D({
           hasChildren={children.length > 0}
           hasLitLanternInside={hasLitLanternInside}
           ghosted={isGhosted}
+          snowDepthCm={snowDepthCm}
           onShantyStatus={onShantyStatus}
         />
 
@@ -605,6 +611,7 @@ function PlacementNode3D({
               gearById={gearById}
               mode={mode}
               timeOfDay={timeOfDay}
+              snowDepthCm={snowDepthCm}
               selectedPlacementId={selectedPlacementId}
               gizmoMode={gizmoMode}
               xrayContainers={xrayContainers}

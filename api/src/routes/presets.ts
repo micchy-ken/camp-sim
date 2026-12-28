@@ -61,8 +61,8 @@ presetsRouter.post('/', async (req, res, next) => {
         `INSERT INTO loadout_presets (
           name, description, vehicle_id,
           cargo_w_cm, cargo_d_cm, cargo_h_cm,
-          site_type, weather, time_of_day
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+          site_type, location_type, weather, time_of_day, snow_depth_cm
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
         RETURNING *`,
         [
           data.name,
@@ -72,8 +72,10 @@ presetsRouter.post('/', async (req, res, next) => {
           data.cargo_d_cm,
           data.cargo_h_cm,
           data.site_type,
+          data.location_type,
           data.weather,
           data.time_of_day,
+          data.snow_depth_cm,
         ]
       );
       const preset = presetRes.rows[0];
@@ -143,8 +145,10 @@ presetsRouter.put('/:id', async (req, res, next) => {
           cargo_d_cm = $6,
           cargo_h_cm = $7,
           site_type = $8,
-          weather = $9,
-          time_of_day = $10
+          location_type = $9,
+          weather = $10,
+          time_of_day = $11,
+          snow_depth_cm = $12
         WHERE id = $1
         RETURNING *`,
         [
@@ -156,8 +160,10 @@ presetsRouter.put('/:id', async (req, res, next) => {
           data.cargo_d_cm,
           data.cargo_h_cm,
           data.site_type,
+          data.location_type,
           data.weather,
           data.time_of_day,
+          data.snow_depth_cm,
         ]
       );
 
