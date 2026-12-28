@@ -1,4 +1,4 @@
-import type { GearItem, HomeShelf, SimMode } from '../types';
+import type { GearItem, HomeItem, HomeShelf, Placement, SimMode } from '../types';
 import { getShelfTierTopCm } from '../types';
 
 export interface SpatialBox {
@@ -11,7 +11,228 @@ export interface SpatialBox {
   w: number; // effective rotated AABB width (cm)
   d: number; // effective rotated AABB depth (cm)
   h: number; // height (cm)
+  rawW?: number; // unrotated width (cm) for OBB stack detection
+  rawD?: number; // unrotated depth (cm) for OBB stack detection
   isSolid: boolean; // false for deployed Shanty R shelter in setup mode
+}
+
+export interface WorldPose {
+  x: number;
+  y: number;
+  z: number;
+  rotY: number;
+}
+
+/** Normalize an angle in degrees into [-180, 180] */
+export function normalizeAngleDeg(deg: number): number {
+  let d = deg % 360;
+  if (d > 180) d -= 360;
+  if (d < -180) d += 360;
+  return Math.round(d * 10) / 10;
+}
+
+/**
+ * Rigidly transform a stacked rider around a base item's pivot when the base
+ * moves and/or rotates. Matches Three.js right-handed Y-axis rotation:
+ *   x' = ox * cos(dRad) + oz * sin(dRad)
+ *   z' = -ox * sin(dRad) + oz * cos(dRad)
+ */
+export function transformRiderWithBase(
+  rider: WorldPose,
+  oldBase: WorldPose,
+  newBase: WorldPose
+): WorldPose {
+  const deltaDeg = newBase.rotY - oldBase.rotY;
+  const dRad = (deltaDeg * Math.PI) / 180;
+  const cos = Math.cos(dRad);
+  const sin = Math.sin(dRad);
+  const ox = rider.x - oldBase.x;
+  const oz = rider.z - oldBase.z;
+  const rx = ox * cos + oz * sin;
+  const rz = -ox * sin + oz * cos;
+  const dy = newBase.y - oldBase.y;
+  return {
+    x: Math.round((newBase.x + rx) * 10) / 10,
+    y: Math.round((rider.y + dy) * 10) / 10,
+    z: Math.round((newBase.z + rz) * 10) / 10,
+    rotY: normalizeAngleDeg(rider.rotY + deltaDeg),
+  };
+}
+
+/** Compute world-space poses for all placements in a given mode */
+export function computePlacementWorldPoses(
+  placements: Placement[]
+): Map<string, WorldPose> {
+  const byId = new Map(placements.map((p) => [p.id, p]));
+  const cache = new Map<string, WorldPose>();
+
+  const resolve = (p: Placement, depth = 0): WorldPose => {
+    const existing = cache.get(p.id);
+    if (existing) return existing;
+    if (!p.parent_placement_id || !byId.has(p.parent_placement_id) || depth > 8) {
+      const pose: WorldPose = { x: p.pos_x, y: p.pos_y, z: p.pos_z, rotY: p.rot_y };
+      cache.set(p.id, pose);
+      return pose;
+    }
+    const parentPose = resolve(byId.get(p.parent_placement_id)!, depth + 1);
+    const rad = (parentPose.rotY * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const wx = parentPose.x + p.pos_x * cos + p.pos_z * sin;
+    const wy = parentPose.y + p.pos_y;
+    const wz = parentPose.z - p.pos_x * sin + p.pos_z * cos;
+    const pose: WorldPose = {
+      x: wx,
+      y: wy,
+      z: wz,
+      rotY: parentPose.rotY + p.rot_y,
+    };
+    cache.set(p.id, pose);
+    return pose;
+  };
+
+  for (const p of placements) resolve(p);
+  return cache;
+}
+
+/** Convert a world pose back to local coordinates under an optional parent pose */
+export function worldPoseToLocalPlacement(
+  pose: WorldPose,
+  parentPose: WorldPose | undefined
+): { pos_x: number; pos_y: number; pos_z: number; rot_y: number } {
+  if (!parentPose) {
+    return {
+      pos_x: Math.round(pose.x * 10) / 10,
+      pos_y: Math.max(0, Math.round(pose.y * 10) / 10),
+      pos_z: Math.round(pose.z * 10) / 10,
+      rot_y: Math.round(normalizeAngleDeg(pose.rotY)),
+    };
+  }
+  const dx = pose.x - parentPose.x;
+  const dy = pose.y - parentPose.y;
+  const dz = pose.z - parentPose.z;
+  const rad = (-parentPose.rotY * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  return {
+    pos_x: Math.round((dx * cos + dz * sin) * 10) / 10,
+    pos_y: Math.max(0, Math.round(dy * 10) / 10),
+    pos_z: Math.round((-dx * sin + dz * cos) * 10) / 10,
+    rot_y: Math.round(normalizeAngleDeg(pose.rotY - parentPose.rotY)),
+  };
+}
+
+/** Collect all parent-child descendant placement IDs (excluding root) */
+export function getPlacementDescendantIds(
+  parentId: string,
+  placements: Placement[]
+): Set<string> {
+  const result = new Set<string>();
+  const stack = [parentId];
+  while (stack.length > 0) {
+    const curr = stack.pop()!;
+    for (const p of placements) {
+      if (p.parent_placement_id === curr && !result.has(p.id)) {
+        result.add(p.id);
+        stack.push(p.id);
+      }
+    }
+  }
+  return result;
+}
+
+/** Build world-space spatial boxes for placements in a mode */
+export function buildPlacementWorldBoxes(
+  list: Placement[],
+  poses: Map<string, WorldPose>,
+  gearById: Map<string, GearItem>,
+  mode: SimMode
+): SpatialBox[] {
+  const usePacked = mode === 'loading';
+  const boxes: SpatialBox[] = [];
+  for (const p of list) {
+    const g = gearById.get(p.gear_id);
+    const pose = poses.get(p.id);
+    if (!g || !pose) continue;
+    if (p.parent_placement_id) {
+      const parentPl = list.find((x) => x.id === p.parent_placement_id);
+      const parentGear = parentPl ? gearById.get(parentPl.gear_id) : undefined;
+      if (parentGear && parentGear.shape_preset !== 'shanty_r') {
+        continue;
+      }
+    }
+    const rawW = usePacked ? g.packed_w_cm : g.deployed_w_cm;
+    const rawD = usePacked ? g.packed_d_cm : g.deployed_d_cm;
+    const sz = getEffectiveSizeCm(g, usePacked, pose.rotY);
+    boxes.push({
+      id: p.id,
+      gear: g,
+      x: pose.x,
+      y: pose.y,
+      z: pose.z,
+      rotY: pose.rotY,
+      w: sz.w,
+      d: sz.d,
+      h: sz.h,
+      rawW,
+      rawD,
+      isSolid: isSolidGear(g, usePacked),
+    });
+  }
+  return boxes;
+}
+
+/** Build spatial boxes for Home Storage items within a single shelf tier or the floor */
+export function buildHomeSpaceBoxes(
+  list: HomeItem[],
+  shelfId: string | null,
+  tierIndex: number,
+  shelfById: Map<string, HomeShelf>,
+  gearById: Map<string, GearItem>
+): SpatialBox[] {
+  const shelf = shelfId ? shelfById.get(shelfId) : undefined;
+  const relevant = list.filter((it) => {
+    // Skip items nested inside containers
+    if (
+      it.parent_home_item_id &&
+      list.some((p) => p.id === it.parent_home_item_id)
+    ) {
+      return false;
+    }
+    const itShelf =
+      it.shelf_id && shelfById.has(it.shelf_id) ? it.shelf_id : null;
+    if (itShelf !== shelfId) return false;
+    if (shelfId !== null && it.tier_index !== tierIndex) return false;
+    return true;
+  });
+
+  const boxes: SpatialBox[] = [];
+  for (const it of relevant) {
+    const g = gearById.get(it.gear_id);
+    if (!g) continue;
+    const usePacked = it.display_state === 'packed';
+    const rawW = usePacked ? g.packed_w_cm : g.deployed_w_cm;
+    const rawD = usePacked ? g.packed_d_cm : g.deployed_d_cm;
+    const sz = getEffectiveSizeCm(g, usePacked, it.rot_y);
+    const yCm = shelf
+      ? Math.max(getShelfTierTopCm(shelf, it.tier_index), it.pos_y)
+      : Math.max(0, it.pos_y);
+    boxes.push({
+      id: it.id,
+      gear: g,
+      x: it.pos_x,
+      y: yCm,
+      z: it.pos_z,
+      rotY: it.rot_y,
+      w: sz.w,
+      d: sz.d,
+      h: sz.h,
+      rawW,
+      rawD,
+      isSolid: isSolidGear(g, usePacked),
+    });
+  }
+  return boxes;
 }
 
 export interface SpaceBounds {
@@ -109,9 +330,11 @@ export function canStackOn(
     return false;
   }
 
-  // Deployed chairs and tables stay on the floor in setup/display
+  // Deployed chairs and regular tables stay on the floor in setup/display
+  // (Stackable racks like Field Racks are allowed to stack on racks/tables/containers!)
   if (
     !usePackedMover &&
+    mover.gear.category !== 'rack' &&
     (mover.gear.shape_preset === 'table' || mover.gear.shape_preset === 'chair')
   ) {
     return false;
@@ -165,19 +388,40 @@ export function findStackedRiders(
       if (visited.has(cand.id)) continue;
       // Candidate bottom rests on curr's top surface
       if (Math.abs(cand.y - currTop) <= STACK_TOLERANCE_CM) {
-        // Check XZ overlap (at least center within support OR meaningful overlap)
+        // Transform candidate center into curr's local rotated OBB frame
+        const dx = cand.x - curr.x;
+        const dz = cand.z - curr.z;
+        const rad = (-curr.rotY * Math.PI) / 180;
+        const cos = Math.cos(rad);
+        const sin = Math.sin(rad);
+        const lx = dx * cos + dz * sin;
+        const lz = -dx * sin + dz * cos;
+
+        const currW = curr.rawW ?? curr.w;
+        const currD = curr.rawD ?? curr.d;
+
+        // Candidate effective half-extents projected into curr's local frame
+        const relRad = ((cand.rotY - curr.rotY) * Math.PI) / 180;
+        const rCos = Math.abs(Math.cos(relRad));
+        const rSin = Math.abs(Math.sin(relRad));
+        const candRawW = cand.rawW ?? cand.w;
+        const candRawD = cand.rawD ?? cand.d;
+        const candLocalW = candRawW * rCos + candRawD * rSin;
+        const candLocalD = candRawW * rSin + candRawD * rCos;
+
         const overlapX =
-          Math.min(curr.x + curr.w / 2, cand.x + cand.w / 2) -
-          Math.max(curr.x - curr.w / 2, cand.x - cand.w / 2);
+          Math.min(currW / 2, lx + candLocalW / 2) -
+          Math.max(-currW / 2, lx - candLocalW / 2);
         const overlapZ =
-          Math.min(curr.z + curr.d / 2, cand.z + cand.d / 2) -
-          Math.max(curr.z - curr.d / 2, cand.z - cand.d / 2);
+          Math.min(currD / 2, lz + candLocalD / 2) -
+          Math.max(-currD / 2, lz - candLocalD / 2);
+
         if (overlapX > 0 && overlapZ > 0) {
           const overlapArea = overlapX * overlapZ;
-          const candArea = Math.max(1, cand.w * cand.d);
+          const candArea = Math.max(1, candRawW * candRawD);
           const centerInside =
-            Math.abs(cand.x - curr.x) <= curr.w / 2 + 2 &&
-            Math.abs(cand.z - curr.z) <= curr.d / 2 + 2;
+            Math.abs(lx) <= currW / 2 + 2.5 &&
+            Math.abs(lz) <= currD / 2 + 2.5;
           if (centerInside || overlapArea >= candArea * 0.25) {
             visited.add(cand.id);
             riders.push(cand);

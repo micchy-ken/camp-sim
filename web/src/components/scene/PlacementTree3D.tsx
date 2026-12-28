@@ -3,7 +3,6 @@ import { useThree, type ThreeEvent } from '@react-three/fiber';
 import { TransformControls } from '@react-three/drei';
 import * as THREE from 'three';
 import {
-  isGroundLockedInSetup,
   isStorageContainerGear,
   type GearItem,
   type GizmoMode,
@@ -12,12 +11,15 @@ import {
   type TimeOfDay,
 } from '../../types';
 import {
+  buildPlacementWorldBoxes,
+  computePlacementWorldPoses,
   findStackedRiders,
-  getEffectiveSizeCm,
-  isSolidGear,
+  getPlacementDescendantIds,
   resolveDragPosition,
+  worldPoseToLocalPlacement,
   type SpaceBounds,
   type SpatialBox,
+  type WorldPose,
 } from '../../utils/placementPhysics';
 import { GearMesh } from './GearMesh';
 
@@ -37,87 +39,11 @@ interface PlacementTree3DProps {
   deployedLoadingIds: Set<string>;
   tapPlacePlacementId: string | null;
   onSelectAndPopup: (id: string) => void;
+  onUpdatePlacement: (id: string, patch: Partial<Placement>) => void;
   onBatchUpdate: (updates: { id: string; patch: Partial<Placement> }[]) => void;
   onDraggingChange: (dragging: boolean) => void;
   onTapPlaceComplete: () => void;
   onShantyStatus?: (status: 'loaded' | 'fallback') => void;
-}
-
-interface WorldPose {
-  x: number;
-  y: number;
-  z: number;
-  rotY: number;
-}
-
-function computeWorldPoseMap(placements: Placement[]): Map<string, WorldPose> {
-  const byId = new Map(placements.map((p) => [p.id, p]));
-  const cache = new Map<string, WorldPose>();
-
-  const resolve = (p: Placement, depth = 0): WorldPose => {
-    const existing = cache.get(p.id);
-    if (existing) return existing;
-    if (!p.parent_placement_id || !byId.has(p.parent_placement_id) || depth > 8) {
-      const pose = { x: p.pos_x, y: p.pos_y, z: p.pos_z, rotY: p.rot_y };
-      cache.set(p.id, pose);
-      return pose;
-    }
-    const parentPose = resolve(byId.get(p.parent_placement_id)!, depth + 1);
-    const rad = THREE.MathUtils.degToRad(parentPose.rotY);
-    const cos = Math.cos(rad);
-    const sin = Math.sin(rad);
-    // Match Three.js Y-axis rotation: x' = x*cos + z*sin, z' = -x*sin + z*cos
-    const wx = parentPose.x + p.pos_x * cos + p.pos_z * sin;
-    const wy = parentPose.y + p.pos_y;
-    const wz = parentPose.z - p.pos_x * sin + p.pos_z * cos;
-    const pose = { x: wx, y: wy, z: wz, rotY: parentPose.rotY + p.rot_y };
-    cache.set(p.id, pose);
-    return pose;
-  };
-
-  for (const p of placements) resolve(p);
-  return cache;
-}
-
-function worldToLocalPos(
-  wx: number,
-  wy: number,
-  wz: number,
-  parentPose: WorldPose | undefined
-): { pos_x: number; pos_y: number; pos_z: number } {
-  if (!parentPose) {
-    return {
-      pos_x: Math.round(wx),
-      pos_y: Math.max(0, Math.round(wy)),
-      pos_z: Math.round(wz),
-    };
-  }
-  const dx = wx - parentPose.x;
-  const dy = wy - parentPose.y;
-  const dz = wz - parentPose.z;
-  const rad = THREE.MathUtils.degToRad(-parentPose.rotY);
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
-  return {
-    pos_x: Math.round(dx * cos + dz * sin),
-    pos_y: Math.max(0, Math.round(dy)),
-    pos_z: Math.round(-dx * sin + dz * cos),
-  };
-}
-
-function getAllDescendantIds(parentId: string, placements: Placement[]): Set<string> {
-  const result = new Set<string>();
-  const stack = [parentId];
-  while (stack.length > 0) {
-    const curr = stack.pop()!;
-    for (const p of placements) {
-      if (p.parent_placement_id === curr && !result.has(p.id)) {
-        result.add(p.id);
-        stack.push(p.id);
-      }
-    }
-  }
-  return result;
 }
 
 function hasDescendantLitLantern(
@@ -150,6 +76,7 @@ export function PlacementTree3D({
   deployedLoadingIds,
   tapPlacePlacementId,
   onSelectAndPopup,
+  onUpdatePlacement,
   onBatchUpdate,
   onDraggingChange,
   onTapPlaceComplete,
@@ -197,37 +124,8 @@ export function PlacementTree3D({
   }, [mode, cargoW, cargoD, cargoH]);
 
   const buildWorldBoxes = useCallback(
-    (list: Placement[], poses: Map<string, WorldPose>): SpatialBox[] => {
-      const usePacked = mode === 'loading';
-      const boxes: SpatialBox[] = [];
-      for (const p of list) {
-        const g = gearById.get(p.gear_id);
-        const pose = poses.get(p.id);
-        if (!g || !pose) continue;
-        // Skip items nested inside closed containers/pouches for external collision
-        if (p.parent_placement_id) {
-          const parentPl = list.find((x) => x.id === p.parent_placement_id);
-          const parentGear = parentPl ? gearById.get(parentPl.gear_id) : undefined;
-          if (parentGear && parentGear.shape_preset !== 'shanty_r') {
-            continue;
-          }
-        }
-        const sz = getEffectiveSizeCm(g, usePacked, pose.rotY);
-        boxes.push({
-          id: p.id,
-          gear: g,
-          x: pose.x,
-          y: pose.y,
-          z: pose.z,
-          rotY: pose.rotY,
-          w: sz.w,
-          d: sz.d,
-          h: sz.h,
-          isSolid: isSolidGear(g, usePacked),
-        });
-      }
-      return boxes;
-    },
+    (list: Placement[], poses: Map<string, WorldPose>): SpatialBox[] =>
+      buildPlacementWorldBoxes(list, poses, gearById, mode),
     [gearById, mode]
   );
 
@@ -247,12 +145,12 @@ export function PlacementTree3D({
       }
     ) => {
       const list = snapshot?.list ?? modePlacements;
-      const poses = snapshot?.poses ?? computeWorldPoseMap(list);
+      const poses = snapshot?.poses ?? computePlacementWorldPoses(list);
       const boxes = snapshot?.boxes ?? buildWorldBoxes(list, poses);
       const mover = snapshot?.mover ?? boxes.find((b) => b.id === placementId);
       if (!mover) return null;
 
-      const descendants = getAllDescendantIds(placementId, list);
+      const descendants = getPlacementDescendantIds(placementId, list);
       const riders =
         snapshot?.riders ??
         findStackedRiders(placementId, boxes).filter((r) => !descendants.has(r.id));
@@ -285,15 +183,19 @@ export function PlacementTree3D({
         ? poses.get(moverPl.parent_placement_id)
         : undefined;
 
+      const moverLocal = worldPoseToLocalPlacement(
+        { x: resolved.x, y: resolved.y, z: resolved.z, rotY: mover.rotY },
+        moverParentPose
+      );
+
       const updates: { id: string; patch: Partial<Placement> }[] = [
         {
           id: placementId,
-          patch: worldToLocalPos(
-            resolved.x,
-            resolved.y,
-            resolved.z,
-            moverParentPose
-          ),
+          patch: {
+            pos_x: moverLocal.pos_x,
+            pos_y: moverLocal.pos_y,
+            pos_z: moverLocal.pos_z,
+          },
         },
       ];
 
@@ -303,14 +205,17 @@ export function PlacementTree3D({
         const riderParentPose = riderPl.parent_placement_id
           ? poses.get(riderPl.parent_placement_id)
           : undefined;
+        const riderLocal = worldPoseToLocalPlacement(
+          { x: r.x + dx, y: r.y + dy, z: r.z + dz, rotY: r.rotY },
+          riderParentPose
+        );
         updates.push({
           id: r.id,
-          patch: worldToLocalPos(
-            r.x + dx,
-            r.y + dy,
-            r.z + dz,
-            riderParentPose
-          ),
+          patch: {
+            pos_x: riderLocal.pos_x,
+            pos_y: riderLocal.pos_y,
+            pos_z: riderLocal.pos_z,
+          },
         });
       }
 
@@ -422,7 +327,7 @@ export function PlacementTree3D({
       // Only initiate drag with primary button / touch
       if (e.button !== 0 && e.pointerType === 'mouse') return;
 
-      const poses = computeWorldPoseMap(modePlacements);
+      const poses = computePlacementWorldPoses(modePlacements);
       const boxes = buildWorldBoxes(modePlacements, poses);
       const mover = boxes.find((b) => b.id === placement.id);
       if (!mover) {
@@ -430,7 +335,7 @@ export function PlacementTree3D({
         return;
       }
 
-      const descendants = getAllDescendantIds(placement.id, modePlacements);
+      const descendants = getPlacementDescendantIds(placement.id, modePlacements);
       const riders = findStackedRiders(placement.id, boxes).filter(
         (r) => !descendants.has(r.id)
       );
@@ -506,7 +411,7 @@ export function PlacementTree3D({
           showGhostStatus={showGhostStatus}
           deployedLoadingIds={deployedLoadingIds}
           onPointerDownItem={handleItemPointerDown}
-          onGizmoTransformEnd={(id, patch) => onBatchUpdate([{ id, patch }])}
+          onGizmoTransformEnd={(id, patch) => onUpdatePlacement(id, patch)}
           onShantyStatus={onShantyStatus}
         />
       ))}
@@ -568,7 +473,6 @@ function PlacementNode3D({
     gearById
   );
 
-  const isGroundLocked = isGroundLockedInSetup(gear, mode);
   const isTentOnlyLocked =
     mode === 'setup' &&
     (gear.shape_preset === 'shanty_r' || gear.category === 'tent');
@@ -629,17 +533,17 @@ function PlacementNode3D({
           object={groupObj}
           mode={gizmoMode}
           showX={gizmoMode === 'translate'}
-          showY={gizmoMode === 'rotate' ? true : !isGroundLocked}
+          showY={gizmoMode === 'rotate' ? true : !isTentOnlyLocked}
           showZ={gizmoMode === 'translate'}
           onObjectChange={() => {
-            if (isGroundLocked && groupObj.position.y !== 0) {
+            if (isTentOnlyLocked && groupObj.position.y !== 0) {
               groupObj.position.y = 0;
             } else if (groupObj.position.y < 0) {
               groupObj.position.y = 0;
             }
           }}
           onMouseUp={() => {
-            if (isGroundLocked) {
+            if (isTentOnlyLocked) {
               groupObj.position.y = 0;
             }
             const p = groupObj.position;
@@ -651,7 +555,7 @@ function PlacementNode3D({
             groupObj.rotation.set(0, THREE.MathUtils.degToRad(rotDeg), 0);
             onGizmoTransformEnd(placement.id, {
               pos_x: Math.round(p.x * 100),
-              pos_y: isGroundLocked ? 0 : Math.max(0, Math.round(p.y * 100)),
+              pos_y: isTentOnlyLocked ? 0 : Math.max(0, Math.round(p.y * 100)),
               pos_z: Math.round(p.z * 100),
               rot_y: rotDeg,
             });

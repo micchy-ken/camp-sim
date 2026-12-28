@@ -14,11 +14,11 @@ import {
   type HomeShelf,
 } from '../../types';
 import {
+  buildHomeSpaceBoxes,
   findStackedRiders,
-  getEffectiveSizeCm,
   getShelfTierBounds,
-  isSolidGear,
   resolveDragPosition,
+  transformRiderWithBase,
   type SpaceBounds,
   type SpatialBox,
 } from '../../utils/placementPhysics';
@@ -144,6 +144,7 @@ interface HomeSceneContentProps {
   onSelectShelf: (id: string) => void;
   onSelectAndPopupItem: (id: string) => void;
   onUpdateShelf: (id: string, patch: Partial<HomeShelf>) => void;
+  onUpdateItem: (id: string, patch: Partial<HomeItemInput>) => void;
   onBatchUpdateItems: (
     updates: { id: string; patch: Partial<HomeItemInput> }[],
     persist?: boolean
@@ -165,6 +166,7 @@ function HomeSceneContent({
   onSelectShelf,
   onSelectAndPopupItem,
   onUpdateShelf,
+  onUpdateItem,
   onBatchUpdateItems,
   onDraggingChange,
   onTapPlaceComplete,
@@ -200,39 +202,8 @@ function HomeSceneContent({
       list: HomeItem[],
       shelfId: string | null,
       tierIndex: number
-    ): SpatialBox[] => {
-      const shelf = shelfId ? shelfById.get(shelfId) : undefined;
-      const relevant = list.filter((it) => {
-        const itShelf = it.shelf_id && shelfById.has(it.shelf_id) ? it.shelf_id : null;
-        if (itShelf !== shelfId) return false;
-        if (shelfId !== null && it.tier_index !== tierIndex) return false;
-        return true;
-      });
-
-      const boxes: SpatialBox[] = [];
-      for (const it of relevant) {
-        const g = gearById.get(it.gear_id);
-        if (!g) continue;
-        const usePacked = it.display_state === 'packed';
-        const sz = getEffectiveSizeCm(g, usePacked, it.rot_y);
-        const yCm = shelf
-          ? Math.max(getShelfTierTopCm(shelf, it.tier_index), it.pos_y)
-          : Math.max(0, it.pos_y);
-        boxes.push({
-          id: it.id,
-          gear: g,
-          x: it.pos_x,
-          y: yCm,
-          z: it.pos_z,
-          rotY: it.rot_y,
-          w: sz.w,
-          d: sz.d,
-          h: sz.h,
-          isSolid: isSolidGear(g, usePacked),
-        });
-      }
-      return boxes;
-    },
+    ): SpatialBox[] =>
+      buildHomeSpaceBoxes(list, shelfId, tierIndex, shelfById, gearById),
     [gearById, shelfById]
   );
 
@@ -400,9 +371,23 @@ function HomeSceneContent({
             : { x: localTargetX, y: destBounds.floorY, z: localTargetZ },
       });
 
-      const dx = resolved.x - moverBox.x;
-      const dy = resolved.y - moverBox.y;
-      const dz = resolved.z - moverBox.z;
+      const origShelf = origShelfId ? shelfById.get(origShelfId) : undefined;
+      const origShelfRot = origShelf ? origShelf.rot_y : 0;
+      const destShelfRot = destShelf ? destShelf.rot_y : 0;
+      const shelfRotDelta = origShelfRot - destShelfRot;
+
+      const oldBase = {
+        x: moverBox.x,
+        y: moverBox.y,
+        z: moverBox.z,
+        rotY: moverBox.rotY,
+      };
+      const newBase = {
+        x: resolved.x,
+        y: resolved.y,
+        z: resolved.z,
+        rotY: moverBox.rotY + shelfRotDelta,
+      };
 
       const updates: { id: string; patch: Partial<HomeItemInput> }[] = [
         {
@@ -413,19 +398,28 @@ function HomeSceneContent({
             pos_x: resolved.x,
             pos_y: resolved.y,
             pos_z: resolved.z,
+            ...(shelfRotDelta !== 0 ? { rot_y: Math.round(newBase.rotY) } : {}),
           },
         },
       ];
 
       for (const r of riders) {
+        const transformed = transformRiderWithBase(
+          { x: r.x, y: r.y, z: r.z, rotY: r.rotY },
+          oldBase,
+          newBase
+        );
         updates.push({
           id: r.id,
           patch: {
             shelf_id: destShelfId,
             tier_index: destTierIndex,
-            pos_x: Math.round(r.x + dx),
-            pos_y: Math.max(destBounds.floorY, Math.round(r.y + dy)),
-            pos_z: Math.round(r.z + dz),
+            pos_x: transformed.x,
+            pos_y: Math.max(destBounds.floorY, transformed.y),
+            pos_z: transformed.z,
+            ...(shelfRotDelta !== 0
+              ? { rot_y: Math.round(transformed.rotY) }
+              : {}),
           },
         });
       }
@@ -672,7 +666,7 @@ function HomeSceneContent({
           }
           onPointerDownItem={(item, e) => handleItemPointerDown(item, shelf, e)}
           onShelfTransformEnd={(patch) => onUpdateShelf(shelf.id, patch)}
-          onItemGizmoEnd={(id, patch) => onBatchUpdateItems([{ id, patch }], true)}
+          onItemGizmoEnd={(id, patch) => onUpdateItem(id, patch)}
         />
       ))}
 
@@ -689,7 +683,7 @@ function HomeSceneContent({
             isGhosted={showGhostStatus && loadedMap.has(item.id)}
             gizmoMode={gizmoMode}
             onPointerDown={(e) => handleItemPointerDown(item, undefined, e)}
-            onGizmoEnd={(patch) => onBatchUpdateItems([{ id: item.id, patch }], true)}
+            onGizmoEnd={(patch) => onUpdateItem(item.id, patch)}
           />
         );
       })}
@@ -905,6 +899,7 @@ export function HomeStorageCanvas() {
     openPopup,
     openStorageModal,
     updateHomeShelf,
+    updateHomeItem,
     batchUpdateHomeItems,
     setIsDragging3D,
     setTapPlaceTarget,
@@ -991,6 +986,7 @@ export function HomeStorageCanvas() {
             }
           }}
           onUpdateShelf={updateHomeShelf}
+          onUpdateItem={updateHomeItem}
           onBatchUpdateItems={batchUpdateHomeItems}
           onDraggingChange={setIsDragging3D}
           onTapPlaceComplete={() => setTapPlaceTarget(null)}

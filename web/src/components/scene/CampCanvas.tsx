@@ -44,6 +44,7 @@ export function CampCanvas() {
     selectPlacement,
     openPopup,
     openStorageModal,
+    updatePlacement,
     batchUpdatePlacements,
     setIsDragging3D,
     setTapPlaceTarget,
@@ -172,6 +173,7 @@ export function CampCanvas() {
               openPopup({ kind: 'placement', id });
             }
           }}
+          onUpdatePlacement={updatePlacement}
           onBatchUpdate={batchUpdatePlacements}
           onDraggingChange={setIsDragging3D}
           onTapPlaceComplete={() => setTapPlaceTarget(null)}

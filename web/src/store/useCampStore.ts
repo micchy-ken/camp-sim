@@ -1,11 +1,20 @@
 import { create } from 'zustand';
 import { api, ApiError, setStoredApiKey } from '../api/client';
 import {
+  buildHomeSpaceBoxes,
+  buildPlacementWorldBoxes,
+  computePlacementWorldPoses,
+  findStackedRiders,
+  getPlacementDescendantIds,
+  normalizeAngleDeg,
+  transformRiderWithBase,
+  worldPoseToLocalPlacement,
+} from '../utils/placementPhysics';
+import {
   computeDeployedHomeItemMap,
   computeDeployedLoadingMap,
   computeLoadedHomeItemMap,
   getShelfTierTopCm,
-  isGroundLockedInSetup,
   type DisplayState,
   type ExportBundle,
   type GearInput,
@@ -668,21 +677,85 @@ export const useCampStore = create<CampState>((set, get) => ({
   },
 
   updatePlacement: (id, patch) =>
-    set((s) => ({
-      placements: s.placements.map((p) => {
-        if (p.id !== id) return p;
-        const gear = s.gearCatalog.find((g) => g.id === p.gear_id);
-        const lockGround = isGroundLockedInSetup(gear, p.mode);
-        const next = { ...p, ...patch };
-        if (lockGround) {
-          next.pos_y = 0;
-        } else if (next.pos_y < 0) {
-          next.pos_y = 0;
+    set((s) => {
+      const target = s.placements.find((p) => p.id === id);
+      if (!target) return s;
+
+      const gearById = new Map(s.gearCatalog.map((g) => [g.id, g]));
+      const targetGear = gearById.get(target.gear_id);
+      const isTentOnlyLocked =
+        target.mode === 'setup' &&
+        (targetGear?.shape_preset === 'shanty_r' ||
+          targetGear?.category === 'tent');
+
+      const nextTarget: Placement = { ...target, ...patch };
+      if (isTentOnlyLocked) {
+        nextTarget.pos_y = 0;
+      } else if (nextTarget.pos_y < 0) {
+        nextTarget.pos_y = 0;
+      }
+
+      const spatialChanged =
+        nextTarget.pos_x !== target.pos_x ||
+        nextTarget.pos_y !== target.pos_y ||
+        nextTarget.pos_z !== target.pos_z ||
+        nextTarget.rot_y !== target.rot_y;
+
+      const riderPatches = new Map<string, Partial<Placement>>();
+
+      if (spatialChanged) {
+        const modeList = s.placements.filter((p) => p.mode === target.mode);
+        const oldPoses = computePlacementWorldPoses(modeList);
+        const oldBase = oldPoses.get(id);
+        const boxes = buildPlacementWorldBoxes(
+          modeList,
+          oldPoses,
+          gearById,
+          target.mode
+        );
+        const descendants = getPlacementDescendantIds(id, modeList);
+        const riders = findStackedRiders(id, boxes).filter(
+          (r) => !descendants.has(r.id)
+        );
+
+        if (oldBase && riders.length > 0) {
+          const nextModeList = modeList.map((p) =>
+            p.id === id ? nextTarget : p
+          );
+          const newPoses = computePlacementWorldPoses(nextModeList);
+          const newBase = newPoses.get(id);
+          if (newBase) {
+            const byId = new Map(modeList.map((p) => [p.id, p]));
+            for (const r of riders) {
+              const rPl = byId.get(r.id);
+              const oldRiderPose = oldPoses.get(r.id);
+              if (!rPl || !oldRiderPose) continue;
+              const newRiderWorld = transformRiderWithBase(
+                oldRiderPose,
+                oldBase,
+                newBase
+              );
+              const riderParentPose = rPl.parent_placement_id
+                ? newPoses.get(rPl.parent_placement_id)
+                : undefined;
+              riderPatches.set(
+                r.id,
+                worldPoseToLocalPlacement(newRiderWorld, riderParentPose)
+              );
+            }
+          }
         }
-        return next;
-      }),
-      isDirty: true,
-    })),
+      }
+
+      return {
+        placements: s.placements.map((p) => {
+          if (p.id === id) return nextTarget;
+          const rp = riderPatches.get(p.id);
+          return rp ? { ...p, ...rp } : p;
+        }),
+        isDirty: true,
+      };
+    }),
 
   batchUpdatePlacements: (updates) =>
     set((s) => {
@@ -776,17 +849,12 @@ export const useCampStore = create<CampState>((set, get) => ({
     );
   },
 
-  rotatePlacementBy: (id, deltaDeg) =>
-    set((s) => ({
-      placements: s.placements.map((p) => {
-        if (p.id !== id) return p;
-        let deg = (p.rot_y + deltaDeg) % 360;
-        if (deg > 180) deg -= 360;
-        if (deg < -180) deg += 360;
-        return { ...p, rot_y: Math.round(deg) };
-      }),
-      isDirty: true,
-    })),
+  rotatePlacementBy: (id, deltaDeg) => {
+    const target = get().placements.find((p) => p.id === id);
+    if (!target) return;
+    const nextDeg = Math.round(normalizeAngleDeg(target.rot_y + deltaDeg));
+    get().updatePlacement(id, { rot_y: nextDeg });
+  },
 
   deletePlacement: (id) =>
     set((s) => {
@@ -1083,8 +1151,94 @@ export const useCampStore = create<CampState>((set, get) => ({
   },
 
   updateHomeItem: async (id, patch) => {
-    const current = get().homeItems.find((it) => it.id === id);
+    const state = get();
+    const current = state.homeItems.find((it) => it.id === id);
     if (!current) return;
+
+    const nextItem: HomeItem = { ...current, ...patch };
+    const spatialChanged =
+      nextItem.pos_x !== current.pos_x ||
+      nextItem.pos_y !== current.pos_y ||
+      nextItem.pos_z !== current.pos_z ||
+      nextItem.rot_y !== current.rot_y ||
+      nextItem.shelf_id !== current.shelf_id ||
+      nextItem.tier_index !== current.tier_index;
+
+    const updates: { id: string; patch: Partial<HomeItemInput> }[] = [
+      { id, patch },
+    ];
+
+    if (spatialChanged && patch.display_state === undefined) {
+      const shelfById = new Map(state.homeShelves.map((sh) => [sh.id, sh]));
+      const gearById = new Map(state.gearCatalog.map((g) => [g.id, g]));
+      const origShelfId =
+        current.shelf_id && shelfById.has(current.shelf_id)
+          ? current.shelf_id
+          : null;
+      const destShelfId =
+        nextItem.shelf_id && shelfById.has(nextItem.shelf_id)
+          ? nextItem.shelf_id
+          : null;
+      const origShelf = origShelfId ? shelfById.get(origShelfId) : undefined;
+      const destShelf = destShelfId ? shelfById.get(destShelfId) : undefined;
+
+      const origBoxes = buildHomeSpaceBoxes(
+        state.homeItems,
+        origShelfId,
+        current.tier_index,
+        shelfById,
+        gearById
+      );
+      const riders = findStackedRiders(id, origBoxes);
+
+      if (riders.length > 0) {
+        const origBaseY = origShelf
+          ? Math.max(getShelfTierTopCm(origShelf, current.tier_index), current.pos_y)
+          : Math.max(0, current.pos_y);
+        const destFloorY = destShelf
+          ? getShelfTierTopCm(destShelf, nextItem.tier_index)
+          : 0;
+        const destBaseY = Math.max(destFloorY, nextItem.pos_y);
+
+        const oldBase = {
+          x: current.pos_x,
+          y: origBaseY,
+          z: current.pos_z,
+          rotY: current.rot_y,
+        };
+        const newBase = {
+          x: nextItem.pos_x,
+          y: destBaseY,
+          z: nextItem.pos_z,
+          rotY: nextItem.rot_y,
+        };
+
+        for (const r of riders) {
+          const transformed = transformRiderWithBase(
+            { x: r.x, y: r.y, z: r.z, rotY: r.rotY },
+            oldBase,
+            newBase
+          );
+          updates.push({
+            id: r.id,
+            patch: {
+              shelf_id: destShelfId,
+              tier_index: destShelfId ? nextItem.tier_index : 0,
+              pos_x: transformed.x,
+              pos_y: Math.max(destFloorY, transformed.y),
+              pos_z: transformed.z,
+              rot_y: Math.round(transformed.rotY),
+            },
+          });
+        }
+      }
+    }
+
+    if (updates.length > 1) {
+      await get().batchUpdateHomeItems(updates, true);
+      return;
+    }
+
     const { id: _id, ...rest } = current;
     const nextInput: HomeItemInput = { ...rest, ...patch };
     set((s) => ({
