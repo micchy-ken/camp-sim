@@ -11,6 +11,7 @@ import { StorageContainerModal } from './components/ui/StorageContainerModal';
 import { VehicleModal } from './components/ui/VehicleModal';
 import { MobileChrome } from './components/ui/MobileChrome';
 import { GearActionPopup } from './components/ui/GearActionPopup';
+import { SelectedQuickBar } from './components/ui/SelectedQuickBar';
 import { ApiKeyGate } from './components/ui/ApiKeyGate';
 import { CampCanvas } from './components/scene/CampCanvas';
 
@@ -122,6 +123,7 @@ export function App() {
         </main>
       )}
 
+      <SelectedQuickBar />
       <GearActionPopup />
       <StorageContainerModal />
       <VehicleModal />

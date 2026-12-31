@@ -418,20 +418,6 @@ export function GearMesh({
           <meshBasicMaterial color="#38bdf8" transparent opacity={0.65} />
         </mesh>
       )}
-
-      {/* Selection footprint indicator */}
-      {isSelected && (
-        <mesh position={[0, 0.015, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <ringGeometry
-            args={[
-              Math.max(w, d) * 0.56,
-              Math.max(w, d) * 0.61 + 0.03,
-              32,
-            ]}
-          />
-          <meshBasicMaterial color="#fbbf24" transparent opacity={0.95} />
-        </mesh>
-      )}
     </group>
   );
 }

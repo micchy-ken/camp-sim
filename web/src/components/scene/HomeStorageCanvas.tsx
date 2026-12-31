@@ -6,7 +6,6 @@ import { useCampStore } from '../../store/useCampStore';
 import {
   computeLoadedHomeItemMap,
   getShelfTierTopCm,
-  isStorageContainerGear,
   type GearItem,
   type GizmoMode,
   type HomeItem,
@@ -17,6 +16,7 @@ import {
   buildHomeSpaceBoxes,
   findStackedRiders,
   getShelfTierBounds,
+  normalizeAngleDeg,
   resolveDragPosition,
   transformRiderWithBase,
   type SpaceBounds,
@@ -24,6 +24,16 @@ import {
 } from '../../utils/placementPhysics';
 import { HomeShelfMesh } from './HomeShelfMesh';
 import { GearMesh } from './GearMesh';
+import { SelectionRing3D } from './SelectionRing3D';
+
+function snapAngleSoft(deg: number): number {
+  const norm = normalizeAngleDeg(deg);
+  const nearest45 = Math.round(norm / 45) * 45;
+  if (Math.abs(norm - nearest45) <= 2.5) {
+    return normalizeAngleDeg(nearest45);
+  }
+  return Math.round(norm);
+}
 
 const FLOOR_BOUNDS: SpaceBounds = {
   minX: -340,
@@ -142,7 +152,7 @@ interface HomeSceneContentProps {
   showGhostStatus: boolean;
   tapPlaceHomeItemId: string | null;
   onSelectShelf: (id: string) => void;
-  onSelectAndPopupItem: (id: string) => void;
+  onSelectItem: (id: string) => void;
   onUpdateShelf: (id: string, patch: Partial<HomeShelf>) => void;
   onUpdateItem: (id: string, patch: Partial<HomeItemInput>) => void;
   onBatchUpdateItems: (
@@ -164,7 +174,7 @@ function HomeSceneContent({
   showGhostStatus,
   tapPlaceHomeItemId,
   onSelectShelf,
-  onSelectAndPopupItem,
+  onSelectItem,
   onUpdateShelf,
   onUpdateItem,
   onBatchUpdateItems,
@@ -445,30 +455,53 @@ function HomeSceneContent({
     ]
   );
 
-  // Active drag session ref
-  const dragRef = useRef<{
-    itemId: string;
-    startClientX: number;
-    startClientY: number;
-    hasDragged: boolean;
-    plane: THREE.Plane;
-    grabOffsetX: number;
-    grabOffsetZ: number;
-    preferredTierIndex: number;
-    lastUpdates: { id: string; patch: Partial<HomeItemInput> }[] | null;
-    snapshot: {
-      items: HomeItem[];
-      moverBox: SpatialBox;
-      riders: SpatialBox[];
-      fallback: {
-        x: number;
-        y: number;
-        z: number;
-        shelfId: string | null;
-        tierIndex: number;
-      };
-    };
+  // Active drag session ref (center move OR outer-ring rotation)
+  const [activeInteract, setActiveInteract] = useState<{
+    id: string;
+    kind: 'move' | 'rotate';
   } | null>(null);
+
+  const dragRef = useRef<
+    | {
+        kind: 'move';
+        itemId: string;
+        startClientX: number;
+        startClientY: number;
+        hasDragged: boolean;
+        plane: THREE.Plane;
+        grabOffsetX: number;
+        grabOffsetZ: number;
+        preferredTierIndex: number;
+        lastUpdates: { id: string; patch: Partial<HomeItemInput> }[] | null;
+        snapshot: {
+          items: HomeItem[];
+          moverBox: SpatialBox;
+          riders: SpatialBox[];
+          fallback: {
+            x: number;
+            y: number;
+            z: number;
+            shelfId: string | null;
+            tierIndex: number;
+          };
+        };
+      }
+    | {
+        kind: 'rotate';
+        itemId: string;
+        plane: THREE.Plane;
+        worldCenterX: number;
+        worldCenterZ: number;
+        startAngleRad: number;
+        floorY: number;
+        lastUpdates: { id: string; patch: Partial<HomeItemInput> }[] | null;
+        snapshot: {
+          oldBase: { x: number; y: number; z: number; rotY: number };
+          riders: SpatialBox[];
+        };
+      }
+    | null
+  >(null);
 
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
   const ndc = useMemo(() => new THREE.Vector2(), []);
@@ -478,20 +511,65 @@ function HomeSceneContent({
     const active = dragRef.current;
     if (!active) return;
     dragRef.current = null;
+    setActiveInteract(null);
     onDraggingChange(false);
 
-    if (!active.hasDragged) {
-      onSelectAndPopupItem(active.itemId);
+    if (active.kind === 'move' && !active.hasDragged) {
+      onSelectItem(active.itemId);
     } else if (active.lastUpdates) {
-      // Persist final positions to NAS PostgreSQL once on drop
+      // Persist final positions/rotations to NAS PostgreSQL once on drop
       onBatchUpdateItems(active.lastUpdates, true);
     }
-  }, [onDraggingChange, onSelectAndPopupItem, onBatchUpdateItems]);
+  }, [onDraggingChange, onSelectItem, onBatchUpdateItems]);
 
   useEffect(() => {
     const onPointerMove = (ev: PointerEvent) => {
       const active = dragRef.current;
       if (!active) return;
+
+      const rect = gl.domElement.getBoundingClientRect();
+      ndc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+      ndc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(ndc, camera);
+
+      if (active.kind === 'rotate') {
+        if (!raycaster.ray.intersectPlane(active.plane, hitVec)) return;
+        const currAngle = Math.atan2(
+          hitVec.x * 100 - active.worldCenterX,
+          hitVec.z * 100 - active.worldCenterZ
+        );
+        const deltaDeg = THREE.MathUtils.radToDeg(
+          currAngle - active.startAngleRad
+        );
+        const { oldBase, riders } = active.snapshot;
+        const nextRot = snapAngleSoft(oldBase.rotY + deltaDeg);
+        const newBase = { ...oldBase, rotY: nextRot };
+
+        const updates: { id: string; patch: Partial<HomeItemInput> }[] = [
+          { id: active.itemId, patch: { rot_y: Math.round(nextRot) } },
+        ];
+
+        for (const r of riders) {
+          const transformed = transformRiderWithBase(
+            { x: r.x, y: r.y, z: r.z, rotY: r.rotY },
+            oldBase,
+            newBase
+          );
+          updates.push({
+            id: r.id,
+            patch: {
+              pos_x: transformed.x,
+              pos_y: Math.max(active.floorY, transformed.y),
+              pos_z: transformed.z,
+              rot_y: Math.round(transformed.rotY),
+            },
+          });
+        }
+
+        active.lastUpdates = updates;
+        onBatchUpdateItems(updates, false);
+        return;
+      }
 
       const dist = Math.hypot(
         ev.clientX - active.startClientX,
@@ -500,13 +578,10 @@ function HomeSceneContent({
       if (!active.hasDragged) {
         if (dist < 7) return;
         active.hasDragged = true;
+        onSelectItem(active.itemId);
+        setActiveInteract({ id: active.itemId, kind: 'move' });
         onDraggingChange(true);
       }
-
-      const rect = gl.domElement.getBoundingClientRect();
-      ndc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
-      ndc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
-      raycaster.setFromCamera(ndc, camera);
 
       if (raycaster.ray.intersectPlane(active.plane, hitVec)) {
         const worldX = hitVec.x * 100 + active.grabOffsetX;
@@ -532,7 +607,18 @@ function HomeSceneContent({
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);
     };
-  }, [camera, gl, ndc, raycaster, hitVec, computeAndApplyMove, onDraggingChange, endDrag]);
+  }, [
+    camera,
+    gl,
+    ndc,
+    raycaster,
+    hitVec,
+    computeAndApplyMove,
+    onBatchUpdateItems,
+    onDraggingChange,
+    onSelectItem,
+    endDrag,
+  ]);
 
   const handleItemPointerDown = useCallback(
     (item: HomeItem, shelf: HomeShelf | undefined, e: ThreeEvent<PointerEvent>) => {
@@ -562,7 +648,7 @@ function HomeSceneContent({
       const boxes = buildSpaceBoxes(homeItems, origShelfId, item.tier_index);
       const moverBox = boxes.find((b) => b.id === item.id);
       if (!moverBox) {
-        onSelectAndPopupItem(item.id);
+        onSelectItem(item.id);
         return;
       }
 
@@ -578,6 +664,7 @@ function HomeSceneContent({
       const grabOffsetZ = gotHit ? worldXZ.wz - planeHit.z * 100 : 0;
 
       dragRef.current = {
+        kind: 'move',
         itemId: item.id,
         startClientX: e.clientX,
         startClientY: e.clientY,
@@ -607,8 +694,58 @@ function HomeSceneContent({
       onTapPlaceComplete,
       buildSpaceBoxes,
       homeItems,
-      onSelectAndPopupItem,
+      onSelectItem,
     ]
+  );
+
+  const handleRingRotateDown = useCallback(
+    (item: HomeItem, shelf: HomeShelf | undefined, e: ThreeEvent<PointerEvent>) => {
+      e.stopPropagation();
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+
+      const origShelfId = shelf ? shelf.id : null;
+      const boxes = buildSpaceBoxes(homeItems, origShelfId, item.tier_index);
+      const moverBox = boxes.find((b) => b.id === item.id);
+      if (!moverBox) return;
+
+      const riders = findStackedRiders(item.id, boxes);
+      const worldXZ = shelf
+        ? shelfLocalToWorld(shelf, moverBox.x, moverBox.z)
+        : { wx: moverBox.x, wz: moverBox.z };
+
+      const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -moverBox.y / 100);
+      const planeHit = new THREE.Vector3();
+      if (!e.ray.intersectPlane(plane, planeHit)) return;
+
+      const startAngleRad = Math.atan2(
+        planeHit.x * 100 - worldXZ.wx,
+        planeHit.z * 100 - worldXZ.wz
+      );
+      const floorY = shelf ? getShelfTierTopCm(shelf, item.tier_index) : 0;
+
+      setActiveInteract({ id: item.id, kind: 'rotate' });
+      onDraggingChange(true);
+      dragRef.current = {
+        kind: 'rotate',
+        itemId: item.id,
+        plane,
+        worldCenterX: worldXZ.wx,
+        worldCenterZ: worldXZ.wz,
+        startAngleRad,
+        floorY,
+        lastUpdates: null,
+        snapshot: {
+          oldBase: {
+            x: moverBox.x,
+            y: moverBox.y,
+            z: moverBox.z,
+            rotY: moverBox.rotY,
+          },
+          riders,
+        },
+      };
+    },
+    [buildSpaceBoxes, homeItems, onDraggingChange]
   );
 
   return (
@@ -645,6 +782,7 @@ function HomeSceneContent({
           showGhostStatus={showGhostStatus}
           selectedShelfId={selectedHomeShelfId}
           selectedItemId={selectedHomeItemId}
+          activeInteract={activeInteract}
           gizmoMode={gizmoMode}
           onSelectShelf={() => onSelectShelf(shelf.id)}
           onTierTap={
@@ -665,6 +803,7 @@ function HomeSceneContent({
               : undefined
           }
           onPointerDownItem={(item, e) => handleItemPointerDown(item, shelf, e)}
+          onPointerDownRing={(item, e) => handleRingRotateDown(item, shelf, e)}
           onShelfTransformEnd={(patch) => onUpdateShelf(shelf.id, patch)}
           onItemGizmoEnd={(id, patch) => onUpdateItem(id, patch)}
         />
@@ -680,9 +819,16 @@ function HomeSceneContent({
             item={item}
             gear={gear}
             isSelected={selectedHomeItemId === item.id}
+            isRotating={
+              activeInteract?.id === item.id && activeInteract.kind === 'rotate'
+            }
+            isMoving={
+              activeInteract?.id === item.id && activeInteract.kind === 'move'
+            }
             isGhosted={showGhostStatus && loadedMap.has(item.id)}
             gizmoMode={gizmoMode}
             onPointerDown={(e) => handleItemPointerDown(item, undefined, e)}
+            onRingPointerDown={(e) => handleRingRotateDown(item, undefined, e)}
             onGizmoEnd={(patch) => onUpdateItem(item.id, patch)}
           />
         );
@@ -696,18 +842,24 @@ function HomeItemNode3D({
   gear,
   shelf,
   isSelected,
+  isRotating,
+  isMoving,
   isGhosted,
   gizmoMode,
   onPointerDown,
+  onRingPointerDown,
   onGizmoEnd,
 }: {
   item: HomeItem;
   gear: GearItem;
   shelf?: HomeShelf;
   isSelected: boolean;
+  isRotating: boolean;
+  isMoving: boolean;
   isGhosted: boolean;
   gizmoMode: GizmoMode;
   onPointerDown: (e: ThreeEvent<PointerEvent>) => void;
+  onRingPointerDown: (e: ThreeEvent<PointerEvent>) => void;
   onGizmoEnd: (patch: Partial<HomeItem>) => void;
 }) {
   const [groupObj, setGroupObj] = useState<THREE.Group | null>(null);
@@ -725,6 +877,12 @@ function HomeItemNode3D({
   ];
   const rotYRad = THREE.MathUtils.degToRad(item.rot_y);
   const renderMode = item.display_state === 'packed' ? 'loading' : 'setup';
+  const footprintW =
+    (item.display_state === 'packed' ? gear.packed_w_cm : gear.deployed_w_cm) /
+    100;
+  const footprintD =
+    (item.display_state === 'packed' ? gear.packed_d_cm : gear.deployed_d_cm) /
+    100;
 
   return (
     <>
@@ -749,6 +907,17 @@ function HomeItemNode3D({
           hasLitLanternInside={false}
           ghosted={isGhosted}
         />
+
+        {isSelected && (
+          <SelectionRing3D
+            widthM={footprintW}
+            depthM={footprintD}
+            isRotating={isRotating}
+            isMoving={isMoving}
+            onRingPointerDown={onRingPointerDown}
+            onCenterPointerDown={onPointerDown}
+          />
+        )}
       </group>
 
       {isSelected && gizmoMode !== 'none' && groupObj && (
@@ -790,10 +959,12 @@ function HomeShelfNode3D({
   showGhostStatus,
   selectedShelfId,
   selectedItemId,
+  activeInteract,
   gizmoMode,
   onSelectShelf,
   onTierTap,
   onPointerDownItem,
+  onPointerDownRing,
   onShelfTransformEnd,
   onItemGizmoEnd,
 }: {
@@ -804,10 +975,12 @@ function HomeShelfNode3D({
   showGhostStatus: boolean;
   selectedShelfId: string | null;
   selectedItemId: string | null;
+  activeInteract: { id: string; kind: 'move' | 'rotate' } | null;
   gizmoMode: GizmoMode;
   onSelectShelf: () => void;
   onTierTap?: (tierIndex: number, e: ThreeEvent<MouseEvent>) => void;
   onPointerDownItem: (item: HomeItem, e: ThreeEvent<PointerEvent>) => void;
+  onPointerDownRing: (item: HomeItem, e: ThreeEvent<PointerEvent>) => void;
   onShelfTransformEnd: (patch: Partial<HomeShelf>) => void;
   onItemGizmoEnd: (id: string, patch: Partial<HomeItem>) => void;
 }) {
@@ -841,9 +1014,17 @@ function HomeShelfNode3D({
               gear={gear}
               shelf={shelf}
               isSelected={selectedItemId === item.id}
+              isRotating={
+                activeInteract?.id === item.id &&
+                activeInteract.kind === 'rotate'
+              }
+              isMoving={
+                activeInteract?.id === item.id && activeInteract.kind === 'move'
+              }
               isGhosted={showGhostStatus && loadedMap.has(item.id)}
               gizmoMode={gizmoMode}
               onPointerDown={(e) => onPointerDownItem(item, e)}
+              onRingPointerDown={(e) => onPointerDownRing(item, e)}
               onGizmoEnd={(patch) => onItemGizmoEnd(item.id, patch)}
             />
           );
@@ -897,7 +1078,6 @@ export function HomeStorageCanvas() {
     selectHomeItem,
     selectHomeShelf,
     openPopup,
-    openStorageModal,
     updateHomeShelf,
     updateHomeItem,
     batchUpdateHomeItems,
@@ -975,15 +1155,9 @@ export function HomeStorageCanvas() {
           showGhostStatus={showGhostStatus}
           tapPlaceHomeItemId={tapPlaceHomeItemId}
           onSelectShelf={selectHomeShelf}
-          onSelectAndPopupItem={(id) => {
+          onSelectItem={(id) => {
             selectHomeItem(id);
-            const it = homeItems.find((h) => h.id === id);
-            const g = it ? gearById.get(it.gear_id) : undefined;
-            if (it && isStorageContainerGear(g)) {
-              openStorageModal({ context: 'home', containerId: it.id });
-            } else {
-              openPopup({ kind: 'homeItem', id });
-            }
+            openPopup(null);
           }}
           onUpdateShelf={updateHomeShelf}
           onUpdateItem={updateHomeItem}
@@ -1000,7 +1174,7 @@ export function HomeStorageCanvas() {
           {showGhostStatus ? '半透明' : '通常表示'}）
         </span>
         <span className="hud-pill desktop-only">
-          大/中収納クリックで中身モーダル / ドラッグで移動・積み重ね
+          タップで選択リング表示（外周ドラッグで回転 / 中心ドラッグで移動）
         </span>
       </div>
     </div>

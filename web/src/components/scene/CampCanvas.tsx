@@ -5,7 +5,6 @@ import { useCampStore } from '../../store/useCampStore';
 import {
   SHANTY_PATTERNS,
   computeDeployedLoadingMap,
-  isStorageContainerGear,
   type ShantyConfig,
   type SimMode,
 } from '../../types';
@@ -43,7 +42,6 @@ export function CampCanvas() {
     tapPlaceTarget,
     selectPlacement,
     openPopup,
-    openStorageModal,
     updatePlacement,
     batchUpdatePlacements,
     setIsDragging3D,
@@ -163,15 +161,9 @@ export function CampCanvas() {
           showGhostStatus={showGhostStatus}
           deployedLoadingIds={deployedLoadingIds}
           tapPlacePlacementId={tapPlacePlacementId}
-          onSelectAndPopup={(id) => {
+          onSelectItem={(id) => {
             selectPlacement(id);
-            const pl = placements.find((p) => p.id === id);
-            const g = pl ? gearById.get(pl.gear_id) : undefined;
-            if (pl && isStorageContainerGear(g)) {
-              openStorageModal({ context: pl.mode, containerId: pl.id });
-            } else {
-              openPopup({ kind: 'placement', id });
-            }
+            openPopup(null);
           }}
           onUpdatePlacement={updatePlacement}
           onBatchUpdate={batchUpdatePlacements}
@@ -208,7 +200,7 @@ export function CampCanvas() {
           </span>
         )}
         <span className="hud-pill desktop-only">
-          ドラッグで移動・積み重ね / クリックでスペック＆操作 / Q・E ±45°回転
+          タップで選択リング表示（外周ドラッグで回転 / 中心ドラッグで移動）
         </span>
       </div>
     </div>

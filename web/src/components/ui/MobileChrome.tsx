@@ -38,10 +38,6 @@ export function MobileChrome() {
     selectedPlacementId,
     selectedHomeItemId,
     selectedHomeShelfId,
-    popupTarget,
-    tapPlaceTarget,
-    placements,
-    gearCatalog,
     presets,
     activePreset,
     apiStatus,
@@ -50,7 +46,6 @@ export function MobileChrome() {
     selectPreset,
     createNewPreset,
     deleteActivePreset,
-    rotatePlacementBy,
     exportJson,
     importJson,
     logoutApiKey,
@@ -61,14 +56,6 @@ export function MobileChrome() {
     viewMode === 'storage'
       ? Boolean(selectedHomeItemId || selectedHomeShelfId)
       : Boolean(selectedPlacementId);
-
-  const selectedPlacement =
-    viewMode !== 'storage' && selectedPlacementId
-      ? placements.find((p) => p.id === selectedPlacementId && p.mode === mode)
-      : undefined;
-  const selectedGear = selectedPlacement
-    ? gearCatalog.find((g) => g.id === selectedPlacement.gear_id)
-    : undefined;
 
   const toggleDrawer = (target: 'left' | 'right' | 'menu') => {
     setMobileDrawer(mobileDrawer === target ? 'none' : target);
@@ -116,39 +103,6 @@ export function MobileChrome() {
           className="mobile-sheet-backdrop"
           onClick={() => setMobileDrawer('none')}
         />
-      )}
-
-      {/* Compact Quick Bar for Selected Gear in Loading/Setup on Mobile (hidden while popup or tap-place is open) */}
-      {viewMode !== 'storage' &&
-        selectedPlacement &&
-        mobileDrawer === 'none' &&
-        !popupTarget &&
-        !tapPlaceTarget && (
-        <div className="mobile-selected-bar">
-          <span className="mobile-selected-name">
-            {selectedPlacement.label || selectedGear?.name}
-          </span>
-          <div className="mobile-selected-btns">
-            <button
-              className="btn btn-xs"
-              onClick={() => rotatePlacementBy(selectedPlacement.id, -45)}
-            >
-              -45°
-            </button>
-            <button
-              className="btn btn-xs"
-              onClick={() => rotatePlacementBy(selectedPlacement.id, 45)}
-            >
-              +45°
-            </button>
-            <button
-              className="btn btn-xs btn-primary"
-              onClick={() => setMobileDrawer('right')}
-            >
-              編集
-            </button>
-          </div>
-        </div>
       )}
 
       {/* Mobile Preset & Tools Sheet */}

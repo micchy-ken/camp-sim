@@ -15,13 +15,25 @@ import {
   computePlacementWorldPoses,
   findStackedRiders,
   getPlacementDescendantIds,
+  normalizeAngleDeg,
   resolveDragPosition,
+  transformRiderWithBase,
   worldPoseToLocalPlacement,
   type SpaceBounds,
   type SpatialBox,
   type WorldPose,
 } from '../../utils/placementPhysics';
 import { GearMesh } from './GearMesh';
+import { SelectionRing3D } from './SelectionRing3D';
+
+function snapAngleSoft(deg: number): number {
+  const norm = normalizeAngleDeg(deg);
+  const nearest45 = Math.round(norm / 45) * 45;
+  if (Math.abs(norm - nearest45) <= 2.5) {
+    return normalizeAngleDeg(nearest45);
+  }
+  return Math.round(norm);
+}
 
 interface PlacementTree3DProps {
   placements: Placement[];
@@ -38,7 +50,7 @@ interface PlacementTree3DProps {
   showGhostStatus: boolean;
   deployedLoadingIds: Set<string>;
   tapPlacePlacementId: string | null;
-  onSelectAndPopup: (id: string) => void;
+  onSelectItem: (id: string) => void;
   onUpdatePlacement: (id: string, patch: Partial<Placement>) => void;
   onBatchUpdate: (updates: { id: string; patch: Partial<Placement> }[]) => void;
   onDraggingChange: (dragging: boolean) => void;
@@ -75,7 +87,7 @@ export function PlacementTree3D({
   showGhostStatus,
   deployedLoadingIds,
   tapPlacePlacementId,
-  onSelectAndPopup,
+  onSelectItem,
   onUpdatePlacement,
   onBatchUpdate,
   onDraggingChange,
@@ -225,24 +237,45 @@ export function PlacementTree3D({
     [modePlacements, buildWorldBoxes, spaceBounds, mode, onBatchUpdate]
   );
 
-  // Active drag state ref
-  const dragRef = useRef<{
-    placementId: string;
-    startClientX: number;
-    startClientY: number;
-    hasDragged: boolean;
-    plane: THREE.Plane;
-    grabOffsetX: number;
-    grabOffsetZ: number;
-    snapshot: {
-      list: Placement[];
-      poses: Map<string, WorldPose>;
-      boxes: SpatialBox[];
-      mover: SpatialBox;
-      riders: SpatialBox[];
-      fallback: { x: number; y: number; z: number };
-    };
+  // Active drag state ref (supports center move AND outer-ring rotation)
+  const [activeInteract, setActiveInteract] = useState<{
+    id: string;
+    kind: 'move' | 'rotate';
   } | null>(null);
+
+  const dragRef = useRef<
+    | {
+        kind: 'move';
+        placementId: string;
+        startClientX: number;
+        startClientY: number;
+        hasDragged: boolean;
+        plane: THREE.Plane;
+        grabOffsetX: number;
+        grabOffsetZ: number;
+        snapshot: {
+          list: Placement[];
+          poses: Map<string, WorldPose>;
+          boxes: SpatialBox[];
+          mover: SpatialBox;
+          riders: SpatialBox[];
+          fallback: { x: number; y: number; z: number };
+        };
+      }
+    | {
+        kind: 'rotate';
+        placementId: string;
+        plane: THREE.Plane;
+        startAngleRad: number;
+        snapshot: {
+          list: Placement[];
+          poses: Map<string, WorldPose>;
+          oldBase: WorldPose;
+          riders: SpatialBox[];
+        };
+      }
+    | null
+  >(null);
 
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
   const ndc = useMemo(() => new THREE.Vector2(), []);
@@ -252,16 +285,69 @@ export function PlacementTree3D({
     const active = dragRef.current;
     if (!active) return;
     dragRef.current = null;
+    setActiveInteract(null);
     onDraggingChange(false);
-    if (!active.hasDragged) {
-      onSelectAndPopup(active.placementId);
+    if (active.kind === 'move' && !active.hasDragged) {
+      onSelectItem(active.placementId);
     }
-  }, [onDraggingChange, onSelectAndPopup]);
+  }, [onDraggingChange, onSelectItem]);
 
   useEffect(() => {
     const onPointerMove = (ev: PointerEvent) => {
       const active = dragRef.current;
       if (!active) return;
+
+      const rect = gl.domElement.getBoundingClientRect();
+      ndc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+      ndc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(ndc, camera);
+
+      if (active.kind === 'rotate') {
+        if (!raycaster.ray.intersectPlane(active.plane, hitVec)) return;
+        const { list, poses, oldBase, riders } = active.snapshot;
+        const currAngle = Math.atan2(
+          hitVec.x * 100 - oldBase.x,
+          hitVec.z * 100 - oldBase.z
+        );
+        const deltaDeg = THREE.MathUtils.radToDeg(
+          currAngle - active.startAngleRad
+        );
+        const nextWorldRot = snapAngleSoft(oldBase.rotY + deltaDeg);
+        const newBase: WorldPose = { ...oldBase, rotY: nextWorldRot };
+
+        const byId = new Map(list.map((p) => [p.id, p]));
+        const moverPl = byId.get(active.placementId);
+        if (!moverPl) return;
+        const moverParentPose = moverPl.parent_placement_id
+          ? poses.get(moverPl.parent_placement_id)
+          : undefined;
+        const moverLocal = worldPoseToLocalPlacement(newBase, moverParentPose);
+
+        const updates: { id: string; patch: Partial<Placement> }[] = [
+          { id: active.placementId, patch: { rot_y: moverLocal.rot_y } },
+        ];
+
+        for (const r of riders) {
+          const rPl = byId.get(r.id);
+          const oldRiderPose = poses.get(r.id);
+          if (!rPl || !oldRiderPose) continue;
+          const newRiderWorld = transformRiderWithBase(
+            oldRiderPose,
+            oldBase,
+            newBase
+          );
+          const riderParentPose = rPl.parent_placement_id
+            ? poses.get(rPl.parent_placement_id)
+            : undefined;
+          updates.push({
+            id: r.id,
+            patch: worldPoseToLocalPlacement(newRiderWorld, riderParentPose),
+          });
+        }
+
+        onBatchUpdate(updates);
+        return;
+      }
 
       const dist = Math.hypot(
         ev.clientX - active.startClientX,
@@ -270,13 +356,10 @@ export function PlacementTree3D({
       if (!active.hasDragged) {
         if (dist < 7) return;
         active.hasDragged = true;
+        onSelectItem(active.placementId);
+        setActiveInteract({ id: active.placementId, kind: 'move' });
         onDraggingChange(true);
       }
-
-      const rect = gl.domElement.getBoundingClientRect();
-      ndc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
-      ndc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
-      raycaster.setFromCamera(ndc, camera);
 
       if (raycaster.ray.intersectPlane(active.plane, hitVec)) {
         const targetX = hitVec.x * 100 + active.grabOffsetX;
@@ -305,7 +388,18 @@ export function PlacementTree3D({
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);
     };
-  }, [camera, gl, ndc, raycaster, hitVec, moveWithPhysics, onDraggingChange, endDrag]);
+  }, [
+    camera,
+    gl,
+    ndc,
+    raycaster,
+    hitVec,
+    moveWithPhysics,
+    onBatchUpdate,
+    onDraggingChange,
+    onSelectItem,
+    endDrag,
+  ]);
 
   const handleItemPointerDown = useCallback(
     (placement: Placement, e: ThreeEvent<PointerEvent>) => {
@@ -331,7 +425,7 @@ export function PlacementTree3D({
       const boxes = buildWorldBoxes(modePlacements, poses);
       const mover = boxes.find((b) => b.id === placement.id);
       if (!mover) {
-        onSelectAndPopup(placement.id);
+        onSelectItem(placement.id);
         return;
       }
 
@@ -347,6 +441,7 @@ export function PlacementTree3D({
       const grabOffsetZ = gotHit ? mover.z - planeHit.z * 100 : 0;
 
       dragRef.current = {
+        kind: 'move',
         placementId: placement.id,
         startClientX: e.clientX,
         startClientY: e.clientY,
@@ -370,8 +465,50 @@ export function PlacementTree3D({
       onTapPlaceComplete,
       modePlacements,
       buildWorldBoxes,
-      onSelectAndPopup,
+      onSelectItem,
     ]
+  );
+
+  const handleRingRotateDown = useCallback(
+    (placement: Placement, e: ThreeEvent<PointerEvent>) => {
+      e.stopPropagation();
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+
+      const poses = computePlacementWorldPoses(modePlacements);
+      const boxes = buildWorldBoxes(modePlacements, poses);
+      const oldBase = poses.get(placement.id);
+      if (!oldBase) return;
+
+      const descendants = getPlacementDescendantIds(placement.id, modePlacements);
+      const riders = findStackedRiders(placement.id, boxes).filter(
+        (r) => !descendants.has(r.id)
+      );
+
+      const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -oldBase.y / 100);
+      const planeHit = new THREE.Vector3();
+      if (!e.ray.intersectPlane(plane, planeHit)) return;
+
+      const startAngleRad = Math.atan2(
+        planeHit.x * 100 - oldBase.x,
+        planeHit.z * 100 - oldBase.z
+      );
+
+      setActiveInteract({ id: placement.id, kind: 'rotate' });
+      onDraggingChange(true);
+      dragRef.current = {
+        kind: 'rotate',
+        placementId: placement.id,
+        plane,
+        startAngleRad,
+        snapshot: {
+          list: modePlacements,
+          poses,
+          oldBase,
+          riders,
+        },
+      };
+    },
+    [modePlacements, buildWorldBoxes, onDraggingChange]
   );
 
   return (
@@ -410,7 +547,9 @@ export function PlacementTree3D({
           xrayContainers={xrayContainers}
           showGhostStatus={showGhostStatus}
           deployedLoadingIds={deployedLoadingIds}
+          activeInteract={activeInteract}
           onPointerDownItem={handleItemPointerDown}
+          onPointerDownRing={handleRingRotateDown}
           onGizmoTransformEnd={(id, patch) => onUpdatePlacement(id, patch)}
           onShantyStatus={onShantyStatus}
         />
@@ -431,7 +570,9 @@ interface PlacementNode3DProps {
   xrayContainers: boolean;
   showGhostStatus: boolean;
   deployedLoadingIds: Set<string>;
+  activeInteract: { id: string; kind: 'move' | 'rotate' } | null;
   onPointerDownItem: (p: Placement, e: ThreeEvent<PointerEvent>) => void;
+  onPointerDownRing: (p: Placement, e: ThreeEvent<PointerEvent>) => void;
   onGizmoTransformEnd: (
     id: string,
     pos: { pos_x: number; pos_y: number; pos_z: number; rot_y: number }
@@ -451,7 +592,9 @@ function PlacementNode3D({
   xrayContainers,
   showGhostStatus,
   deployedLoadingIds,
+  activeInteract,
   onPointerDownItem,
+  onPointerDownRing,
   onGizmoTransformEnd,
   onShantyStatus,
 }: PlacementNode3DProps) {
@@ -483,6 +626,10 @@ function PlacementNode3D({
     placement.pos_z / 100,
   ];
   const rotYRad = THREE.MathUtils.degToRad(placement.rot_y);
+  const footprintW =
+    (mode === 'loading' ? gear.packed_w_cm : gear.deployed_w_cm) / 100;
+  const footprintD =
+    (mode === 'loading' ? gear.packed_d_cm : gear.deployed_d_cm) / 100;
 
   return (
     <>
@@ -506,6 +653,23 @@ function PlacementNode3D({
           onShantyStatus={onShantyStatus}
         />
 
+        {isSelected && (
+          <SelectionRing3D
+            widthM={footprintW}
+            depthM={footprintD}
+            isRotating={
+              activeInteract?.id === placement.id &&
+              activeInteract.kind === 'rotate'
+            }
+            isMoving={
+              activeInteract?.id === placement.id &&
+              activeInteract.kind === 'move'
+            }
+            onRingPointerDown={(e) => onPointerDownRing(placement, e)}
+            onCenterPointerDown={(e) => onPointerDownItem(placement, e)}
+          />
+        )}
+
         {!hideNestedChildren &&
           children.map((child) => (
             <PlacementNode3D
@@ -521,7 +685,9 @@ function PlacementNode3D({
               xrayContainers={xrayContainers}
               showGhostStatus={showGhostStatus}
               deployedLoadingIds={deployedLoadingIds}
+              activeInteract={activeInteract}
               onPointerDownItem={onPointerDownItem}
+              onPointerDownRing={onPointerDownRing}
               onGizmoTransformEnd={onGizmoTransformEnd}
               onShantyStatus={onShantyStatus}
             />

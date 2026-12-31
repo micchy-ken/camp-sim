@@ -167,6 +167,15 @@ interface CampState {
   deletePlacement: (id: string) => void;
   reparentPlacement: (id: string, newParentId: string | null) => void;
   storePlacementToWarehouse: (placementId: string) => Promise<void>;
+  storePlacementToShelf: (
+    placementId: string,
+    shelfId: string | null,
+    tierIndex?: number
+  ) => Promise<void>;
+  storeSetupPlacementToCar: (
+    placementId: string,
+    containerPlacementId?: string | null
+  ) => void;
   addPlacementToOtherMode: (placementId: string) => void;
 
   // Home Storage 3D Shelves & Items
@@ -808,6 +817,172 @@ export const useCampStore = create<CampState>((set, get) => ({
     }
   },
 
+  storePlacementToShelf: async (placementId, shelfId, tierIndex = 0) => {
+    const { placements, homeItems, homeShelves, gearCatalog } = get();
+    const pl = placements.find((p) => p.id === placementId);
+    if (!pl) return;
+    const gear = gearCatalog.find((g) => g.id === pl.gear_id);
+    if (!gear) return;
+
+    const shelf = shelfId
+      ? homeShelves.find((s) => s.id === shelfId)
+      : undefined;
+    const clampedTier = shelf
+      ? Math.max(0, Math.min(shelf.tiers - 1, tierIndex))
+      : 0;
+    const destY = shelf ? getShelfTierTopCm(shelf, clampedTier) : 0;
+
+    // Remember current spot before removing from car/setup
+    get().rememberPlacementSpot(pl.id);
+    get().deletePlacement(pl.id);
+    set({ popupTarget: null, selectedPlacementId: null });
+
+    const linkedHomeId =
+      typeof pl.config?.homeItemId === 'string' ? pl.config.homeItemId : null;
+    const homeItem =
+      (linkedHomeId && homeItems.find((h) => h.id === linkedHomeId)) ||
+      homeItems.find((h) => h.gear_id === pl.gear_id);
+
+    if (homeItem) {
+      const nextHomeSpot = {
+        shelf_id: shelf?.id ?? null,
+        tier_index: clampedTier,
+        parent_home_item_id: null,
+        pos_x: shelf ? 0 : homeItem.pos_x,
+        pos_y: destY,
+        pos_z: shelf ? 0 : homeItem.pos_z,
+        rot_y: 0,
+      };
+      await get().updateHomeItem(homeItem.id, {
+        shelf_id: shelf?.id ?? null,
+        parent_home_item_id: null,
+        tier_index: clampedTier,
+        display_state: 'packed',
+        pos_x: nextHomeSpot.pos_x,
+        pos_y: destY,
+        pos_z: nextHomeSpot.pos_z,
+        rot_y: 0,
+        memory: { ...(homeItem.memory ?? {}), home: nextHomeSpot },
+      });
+    } else {
+      await get().addHomeItem(gear.id, {
+        shelfId: shelf?.id ?? null,
+        tierIndex: clampedTier,
+        displayState: 'packed',
+        label: pl.label || gear.name,
+      });
+    }
+
+    get().showToast(
+      shelf
+        ? `「${pl.label || gear.name}」を${shelf.name}（${clampedTier + 1}段目）へ収納しました`
+        : `「${pl.label || gear.name}」を家の床スペースへ収納しました`
+    );
+  },
+
+  storeSetupPlacementToCar: (placementId, containerPlacementId) => {
+    const { placements, gearCatalog, activePreset } = get();
+    const pl = placements.find((p) => p.id === placementId && p.mode === 'setup');
+    if (!pl || !activePreset) return;
+    const gear = gearCatalog.find((g) => g.id === pl.gear_id);
+    if (!gear) return;
+
+    // Remember campsite spot
+    get().rememberPlacementSpot(pl.id);
+
+    const linkedHomeId =
+      typeof pl.config?.homeItemId === 'string' ? pl.config.homeItemId : null;
+    const existingCar = placements.find(
+      (p) =>
+        p.mode === 'loading' &&
+        ((linkedHomeId && p.config?.homeItemId === linkedHomeId) ||
+          (!linkedHomeId && p.gear_id === pl.gear_id))
+    );
+
+    const containerPl = containerPlacementId
+      ? placements.find((p) => p.id === containerPlacementId && p.mode === 'loading')
+      : undefined;
+
+    if (existingCar) {
+      // Remove from setup and optionally reparent inside chosen car container
+      const nextPlacements = placements
+        .filter((p) => p.id !== pl.id)
+        .map((p) => {
+          if (p.parent_placement_id === pl.id) {
+            return { ...p, parent_placement_id: null };
+          }
+          if (p.id === existingCar.id && containerPlacementId !== undefined) {
+            return {
+              ...p,
+              parent_placement_id: containerPlacementId,
+              pos_x: containerPlacementId ? 0 : p.pos_x,
+              pos_y: containerPlacementId ? 4 : p.pos_y,
+              pos_z: containerPlacementId ? 0 : p.pos_z,
+            };
+          }
+          return p;
+        });
+      set({
+        placements: nextPlacements,
+        selectedPlacementId: null,
+        popupTarget: null,
+        isDirty: true,
+      });
+      if (containerPlacementId !== undefined) {
+        get().rememberPlacementSpot(existingCar.id);
+      }
+      get().showToast(
+        containerPl
+          ? `「${pl.label || gear.name}」を車載「${containerPl.label}」へ収納しました`
+          : `「${pl.label || gear.name}」を車載へ収納しました`
+      );
+      return;
+    }
+
+    // Create loading placement (either inside chosen container or direct on trunk floor)
+    const loadingCount = placements.filter((p) => p.mode === 'loading').length;
+    const offset = (loadingCount % 5) * 18 - 36;
+    const newCarId = createUuid();
+    const newCar: Placement = {
+      id: newCarId,
+      preset_id: activePreset.id,
+      gear_id: gear.id,
+      mode: 'loading',
+      parent_placement_id: containerPlacementId ?? null,
+      label: pl.label || gear.name,
+      pos_x: containerPlacementId ? 0 : offset,
+      pos_y: containerPlacementId ? 4 : 0,
+      pos_z: 0,
+      rot_y: 0,
+      color_override: pl.color_override,
+      is_lit: gear.is_light_source,
+      config: linkedHomeId ? { homeItemId: linkedHomeId } : {},
+    };
+
+    const nextPlacements = [
+      ...placements
+        .filter((p) => p.id !== pl.id)
+        .map((p) =>
+          p.parent_placement_id === pl.id
+            ? { ...p, parent_placement_id: null }
+            : p
+        ),
+      newCar,
+    ];
+    set({
+      placements: nextPlacements,
+      selectedPlacementId: null,
+      popupTarget: null,
+      isDirty: true,
+    });
+    get().rememberPlacementSpot(newCarId);
+    get().showToast(
+      containerPl
+        ? `「${pl.label || gear.name}」を車載「${containerPl.label}」へ収納しました`
+        : `「${pl.label || gear.name}」を車載へ収納しました`
+    );
+  },
+
   addPlacementToOtherMode: (placementId) => {
     const { placements, gearCatalog, activePreset } = get();
     const pl = placements.find((p) => p.id === placementId);
@@ -1089,6 +1264,18 @@ export const useCampStore = create<CampState>((set, get) => ({
 
     if (newParentHomeItemId) {
       const parent = homeItems.find((i) => i.id === newParentHomeItemId);
+      const nextMemory: GearSpotMemory = {
+        ...(item.memory ?? {}),
+        home: {
+          shelf_id: null,
+          tier_index: 0,
+          parent_home_item_id: newParentHomeItemId,
+          pos_x: 0,
+          pos_y: 0,
+          pos_z: 0,
+          rot_y: 0,
+        },
+      };
       await get().updateHomeItem(homeItemId, {
         parent_home_item_id: newParentHomeItemId,
         shelf_id: null,
@@ -1096,6 +1283,7 @@ export const useCampStore = create<CampState>((set, get) => ({
         pos_x: 0,
         pos_y: 0,
         pos_z: 0,
+        memory: nextMemory,
       });
       get().showToast(
         `「${item.label}」を「${parent?.label ?? '収納'}」の中に入れました`
@@ -1580,14 +1768,31 @@ export const useCampStore = create<CampState>((set, get) => ({
   moveHomeItemToFloorDisplay: async (homeItemId) => {
     const item = get().homeItems.find((i) => i.id === homeItemId);
     if (!item) return;
+    // Remember previous shelf/container destination so 1-click 「収納」 returns right back!
+    const prevHomeMemory =
+      item.shelf_id || item.parent_home_item_id
+        ? {
+            shelf_id: item.shelf_id,
+            tier_index: item.tier_index,
+            parent_home_item_id: item.parent_home_item_id ?? null,
+            pos_x: item.pos_x,
+            pos_y: item.pos_y,
+            pos_z: item.pos_z,
+            rot_y: item.rot_y,
+          }
+        : item.memory?.home;
     await get().updateHomeItem(homeItemId, {
       shelf_id: null,
+      parent_home_item_id: null,
       tier_index: 0,
       display_state: 'deployed',
       pos_x: 0,
       pos_y: 0,
       pos_z: 45,
       rot_y: 0,
+      ...(prevHomeMemory
+        ? { memory: { ...(item.memory ?? {}), home: prevHomeMemory } }
+        : {}),
     });
     get().showToast(`「${item.label}」を棚から取り出して展開展示しました`);
   },
@@ -1597,14 +1802,26 @@ export const useCampStore = create<CampState>((set, get) => ({
     const item = get().homeItems.find((i) => i.id === homeItemId);
     if (!shelf || !item) return;
     const clampedTier = Math.max(0, Math.min(shelf.tiers - 1, tierIndex));
+    const shelfY = getShelfTierTopCm(shelf, clampedTier);
+    const homeSpot = {
+      shelf_id: shelf.id,
+      tier_index: clampedTier,
+      parent_home_item_id: null,
+      pos_x: 0,
+      pos_y: shelfY,
+      pos_z: 0,
+      rot_y: 0,
+    };
     await get().updateHomeItem(homeItemId, {
       shelf_id: shelf.id,
+      parent_home_item_id: null,
       tier_index: clampedTier,
       display_state: 'packed',
       pos_x: 0,
-      pos_y: getShelfTierTopCm(shelf, clampedTier),
+      pos_y: shelfY,
       pos_z: 0,
       rot_y: 0,
+      memory: { ...(item.memory ?? {}), home: homeSpot },
     });
     get().showToast(`「${item.label}」を${shelf.name}の${clampedTier + 1}段目に収納しました`);
   },

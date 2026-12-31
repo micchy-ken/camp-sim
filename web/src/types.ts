@@ -223,6 +223,15 @@ export interface HomeShelf {
 export type HomeShelfInput = Omit<HomeShelf, 'id'>;
 
 export interface GearSpotMemory {
+  home?: {
+    shelf_id: string | null;
+    tier_index: number;
+    parent_home_item_id: string | null;
+    pos_x: number;
+    pos_y: number;
+    pos_z: number;
+    rot_y: number;
+  };
   car?: {
     parent_home_item_id: string | null;
     pos_x: number;
