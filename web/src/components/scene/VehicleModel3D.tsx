@@ -433,60 +433,57 @@ function AquaNHP10Model({
     const visorL = makeRainVisor(-1);
     const visorR = makeRainVisor(1);
 
-    // 4. NHP10 Late-Model Wraparound Crystal Headlights
-    // Positioned at the REAL vertical height (y ≈ 0.49m..0.67m -> s ∈ [0.54, 0.82]),
-    // wrapping generously across BOTH the front nose corner AND the vertical side fender!
+    // 4. NHP10 Late-Model Wraparound Crystal Headlights (~70% sleek refined scale!)
     const makeHeadlightBezel = (side: 1 | -1) =>
       buildConformingPatch(20, 14, (u, v) => {
-        // u=0: front inner corner (-1.93), u=1: swept side-fender tail above front wheel (-1.36)
-        const z = -1.93 + u * 0.57;
-        const wrap = Math.sin(Math.pow(u, 0.65) * Math.PI);
-        // Top edge sweeps smoothly up along hood-fender line; bottom edge drops down onto side face (s~0.83)
-        const sTop = 0.52 + u * 0.14 - wrap * 0.04;
-        const sBot = 0.72 + u * 0.04 + wrap * 0.125;
-        const s = side * (sTop + v * (sBot - sTop));
+        // u=0: front inner corner (-1.89), u=1: swept side-fender tail (-1.49) -> 0.40m (70% of 0.57m)
+        const z = -1.89 + u * 0.4;
+        const wrap = Math.sin(Math.pow(u, 0.68) * Math.PI);
+        const sMid = 0.64 + u * 0.075 + wrap * 0.045;
+        const halfS = 0.016 + wrap * 0.095;
+        const s = side * (sMid + (v * 2 - 1) * halfS);
         return { z, s, offset: 0.018 };
       });
 
-    // Bright gleaming crystal-silver wraparound reflector (fills front + side face cleanly!)
+    // Bright gleaming crystal-silver wraparound reflector (70% scale)
     const makeHeadlightCrystal = (side: 1 | -1) =>
       buildConformingPatch(20, 14, (u, v) => {
-        const z = -1.915 + u * 0.53;
-        const wrap = Math.sin(Math.pow(u, 0.65) * Math.PI);
-        const sTop = 0.535 + u * 0.14 - wrap * 0.032;
-        const sBot = 0.71 + u * 0.04 + wrap * 0.112;
-        const s = side * (sTop + v * (sBot - sTop));
+        const z = -1.88 + u * 0.375;
+        const wrap = Math.sin(Math.pow(u, 0.68) * Math.PI);
+        const sMid = 0.642 + u * 0.075 + wrap * 0.043;
+        const halfS = 0.011 + wrap * 0.083;
+        const s = side * (sMid + (v * 2 - 1) * halfS);
         return { z, s, offset: 0.022 };
       });
 
-    // Flush bright-white Bi-Beam LED inner projector disc nestled cleanly on front-corner face
+    // Flush bright-white Bi-Beam LED inner projector disc (70% scale)
     const makeHeadlightProjectorPatch = (side: 1 | -1) =>
       buildConformingPatch(12, 8, (u, v) => {
         const ang = u * Math.PI * 2;
         const r = v;
-        const z = -1.78 + Math.cos(ang) * r * 0.085;
-        const s = side * (0.71 + Math.sin(ang) * r * 0.068);
+        const z = -1.75 + Math.cos(ang) * r * 0.058;
+        const s = side * (0.7 + Math.sin(ang) * r * 0.046);
         return { z, s, offset: 0.026 };
       });
 
-    // Subtle warm amber side-turn-signal lens cleanly embedded on the outer side-fender wing
+    // Subtle warm amber side-turn-signal lens cleanly embedded in outer corner (70% scale)
     const makeHeadlightSideMarker = (side: 1 | -1) =>
       buildConformingPatch(10, 6, (u, v) => {
-        const z = -1.6 + u * 0.17;
+        const z = -1.62 + u * 0.115;
         const taper = Math.sin(u * Math.PI);
-        const sCenter = 0.75 - u * 0.02;
-        const halfS = 0.008 + taper * 0.028;
+        const sCenter = 0.725 - u * 0.012;
+        const halfS = 0.006 + taper * 0.02;
         const s = side * (sCenter + (v * 2 - 1) * halfS);
         return { z, s, offset: 0.025 };
       });
 
-    // Crisp bright white LED daylight signature tracing the lower wraparound contour
+    // Crisp bright white LED daylight signature tracing the lower wraparound contour (70% scale)
     const makeHeadlightDRL = (side: 1 | -1) =>
       buildConformingPatch(20, 3, (u, v) => {
-        const z = -1.925 + u * 0.54;
-        const wrap = Math.sin(Math.pow(u, 0.65) * Math.PI);
-        const sLower = 0.715 + u * 0.04 + wrap * 0.118;
-        const s = side * (sLower + (v - 0.5) * 0.016);
+        const z = -1.888 + u * 0.385;
+        const wrap = Math.sin(Math.pow(u, 0.68) * Math.PI);
+        const sLower = 0.64 + u * 0.075 + wrap * 0.045 + (0.012 + wrap * 0.088);
+        const s = side * (sLower + (v - 0.5) * 0.012);
         return { z, s, offset: 0.027 };
       });
 
