@@ -17,13 +17,14 @@ export interface VehicleExtendedSpec {
 }
 
 export const VEHICLE_COLOR_PRESETS = [
-  { name: 'ダークブルーマイカ', hex: '#15284c' },
+  { name: 'ダークブルーマイカ', hex: '#1f3c6e' },
+  { name: '落ち着いたブルー', hex: '#2c5282' },
+  { name: 'スレートブルー', hex: '#46698c' },
   { name: 'アーバンカーキ', hex: '#6f7b5d' },
-  { name: 'シルバーブルー', hex: '#5b7c99' },
   { name: 'ベージュ', hex: '#c5b89a' },
   { name: 'ホワイトパール', hex: '#e7ebf0' },
-  { name: 'ダークグレー', hex: '#3e4650' },
-  { name: 'ブラック', hex: '#1c2028' },
+  { name: 'ダークグレー', hex: '#454e59' },
+  { name: 'ブラック', hex: '#252a33' },
 ];
 
 /** Resolve realistic exterior & rear-seat dimensions from a Vehicle record */
@@ -42,7 +43,7 @@ export function getVehicleExtendedSpec(
       lengthCm: 405,
       widthCm: 169.5,
       heightCm: 145.5,
-      defaultColor: '#15284c',
+      defaultColor: '#1f3c6e',
       rearSeatW: 126,
       rearSeatD: 78,
       rearSeatH: 92,
