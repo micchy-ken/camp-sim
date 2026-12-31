@@ -70,12 +70,10 @@ const TOP_CURVE: [number, number][] = [
   [-1.72, 0.69],
   [-1.28, 0.81],
   [-0.92, 0.865],
-  [-0.52, 1.155],
   [-0.12, 1.405],
   [0.34, 1.458],
   [0.92, 1.425],
   [1.36, 1.355],
-  [1.66, 1.14],
   [1.88, 0.95],
   [1.98, 0.8],
   [2.025, 0.6],
@@ -83,7 +81,7 @@ const TOP_CURVE: [number, number][] = [
 
 /** Plan-view body half-width at shoulder: rounded horseshoe front & curvy rear */
 function evalAquaBodyHalfW(z: number): number {
-  const maxW = 0.842;
+  const maxW = 0.835;
   let w = maxW;
   if (z < -1.25) {
     const u = Math.min(1, (-1.25 - z) / (AQUA_HALF_L - 1.25));
@@ -94,8 +92,8 @@ function evalAquaBodyHalfW(z: number): number {
     w = maxW * Math.pow(Math.max(0.002, 1 - Math.pow(u, 2.5)), 0.42);
   }
   // Subtle muscular wheel-arch fender flares
-  const frontArch = Math.exp(-Math.pow((z + 1.28) / 0.32, 2)) * 0.018;
-  const rearArch = Math.exp(-Math.pow((z - 1.27) / 0.34, 2)) * 0.02;
+  const frontArch = Math.exp(-Math.pow((z + 1.28) / 0.34, 2)) * 0.015;
+  const rearArch = Math.exp(-Math.pow((z - 1.27) / 0.34, 2)) * 0.018;
   return w + frontArch + rearArch;
 }
 
@@ -145,11 +143,15 @@ function evalAquaUpper(z: number, s: number): THREE.Vector3 {
     y = yRoofEdge + (ySh - yRoofEdge) * Math.pow(t, 1.15);
   } else {
     // Rounded lower door flank curving smoothly down into rocker sill
+    // Lift lower edge smoothly around front/rear wheel wells so tires never clip!
     const t = (a - 0.72) / 0.28;
-    const doorBulge = Math.sin(t * Math.PI) * 0.032;
+    const doorBulge = Math.sin(t * Math.PI) * 0.026;
     const tuckIn = Math.pow(t, 2.2) * 0.085;
     xAbs = Math.max(0.01, wBody + doorBulge - tuckIn);
-    y = ySh + (yBot - ySh) * t;
+    const frontWell = Math.exp(-Math.pow((z + 1.28) / 0.27, 2)) * 0.38;
+    const rearWell = Math.exp(-Math.pow((z - 1.27) / 0.27, 2)) * 0.38;
+    const archLift = Math.max(frontWell, rearWell) * Math.pow(t, 1.35);
+    y = Math.min(ySh - 0.04, ySh + (yBot - ySh) * t + archLift);
   }
 
   return new THREE.Vector3(side * xAbs, y, z);
@@ -373,82 +375,92 @@ function AquaNHP10Model({
   const wheelR = 0.292;
   const wheelW = 0.195;
   const wheelBaseZ = 1.28;
-  const wheelTrackX = 0.745;
+  const wheelTrackX = 0.768;
 
   const geometries = useMemo(() => {
     const body = buildAquaBodyGeometry();
 
-    // 1. Curved Panoramic Front Windshield (conforms to curved A-pillars!)
-    const windshield = buildConformingPatch(10, 12, (u, v) => {
+    // 1. Curved Panoramic Front Windshield (seamless single glass, generous outward offset!)
+    const windshield = buildConformingPatch(16, 14, (u, v) => {
       const z = -0.88 + u * 0.76; // -0.88 -> -0.12
-      const halfSpan = 0.43 - u * 0.04;
+      const halfSpan = 0.42 - u * 0.045;
       const s = (v * 2 - 1) * halfSpan;
-      return { z, s, offset: 0.01 };
+      return { z, s, offset: 0.024 };
     });
 
     // 2. Curved Rear Fastback Glass
-    const rearGlass = buildConformingPatch(8, 10, (u, v) => {
+    const rearGlass = buildConformingPatch(12, 12, (u, v) => {
       const z = 1.38 + u * 0.46; // 1.38 -> 1.84
-      const halfSpan = 0.37 - u * 0.02;
+      const halfSpan = 0.36 - u * 0.02;
       const s = (v * 2 - 1) * halfSpan;
-      return { z, s, offset: 0.01 };
+      return { z, s, offset: 0.022 };
     });
 
-    // 3. Curved Side Windows (Left & Right) + Black B-Pillar Strips
+    // 3. Curved Side Windows (Left & Right) + Black B-Pillar Strips + Curved Rain Visors
     const makeSideWindow = (side: 1 | -1) =>
-      buildConformingPatch(14, 6, (u, v) => {
-        const z = -0.68 + u * 2.12; // -0.68 -> +1.44
-        // Arch smoothly at front A-pillar and rear C-pillar
+      buildConformingPatch(20, 8, (u, v) => {
+        const z = -0.64 + u * 2.06; // -0.64 -> +1.42
         const arch = Math.sin(Math.pow(u, 0.85) * Math.PI);
-        const sTop = 0.455 + (1 - arch) * 0.14;
+        const sTop = 0.46 + (1 - arch) * 0.135;
         const sBot = 0.695 - u * 0.02;
         const s = side * (sTop + v * (sBot - sTop));
-        return { z, s, offset: 0.008 };
+        return { z, s, offset: 0.017 };
       });
 
     const sideWinL = makeSideWindow(-1);
     const sideWinR = makeSideWindow(1);
 
     const makeBPillar = (side: 1 | -1) =>
-      buildConformingPatch(2, 6, (u, v) => {
-        const z = 0.16 + u * 0.09;
-        const s = side * (0.455 + v * 0.235);
-        return { z, s, offset: 0.013 };
+      buildConformingPatch(3, 8, (u, v) => {
+        const z = 0.16 + u * 0.085;
+        const s = side * (0.455 + v * 0.24);
+        return { z, s, offset: 0.021 };
       });
     const bPillarL = makeBPillar(-1);
     const bPillarR = makeBPillar(1);
 
-    // 4. Swept Teardrop / Boomerang Bi-Beam LED Headlights (EXACTLY conforming to curved fender!)
+    // Surface-conforming curved rain visor (ZERO sticking-out bars!)
+    const makeRainVisor = (side: 1 | -1) =>
+      buildConformingPatch(14, 3, (u, v) => {
+        const z = -0.34 + u * 1.46; // hugs strictly inside the side window top arch
+        const arch = Math.sin(Math.pow((z + 0.64) / 2.06, 0.85) * Math.PI);
+        const sTop = 0.455 + (1 - arch) * 0.13;
+        const s = side * (sTop + v * 0.042);
+        return { z, s, offset: 0.025 + v * 0.008 };
+      });
+    const visorL = makeRainVisor(-1);
+    const visorR = makeRainVisor(1);
+
+    // 4. Sleeker, Sharper NHP10 Boomerang Bi-Beam LED Headlights (30% more compact!)
     const makeHeadlightHousing = (side: 1 | -1) =>
-      buildConformingPatch(12, 6, (u, v) => {
-        // u=0: sharp inner tip near grille (-1.94), u=1: swept outer tip up fender (-1.42)
-        const z = -1.94 + u * 0.52;
-        // Almond / leaf thickness peaks around u=0.38 and tapers to sleek points at both ends
+      buildConformingPatch(14, 6, (u, v) => {
+        // u=0: sharp inner tip near grille (-1.91), u=1: swept outer tip (-1.47)
+        const z = -1.91 + u * 0.44;
         const leafWidth = Math.sin(Math.pow(u, 0.82) * Math.PI);
-        const sCenter = 0.42 + u * 0.18;
-        const halfS = 0.025 + leafWidth * 0.115;
+        const sCenter = 0.44 + u * 0.16;
+        const halfS = 0.014 + leafWidth * 0.072;
         const s = side * (sCenter + (v * 2 - 1) * halfS);
-        return { z, s, offset: 0.011 + leafWidth * 0.006 };
+        return { z, s, offset: 0.016 + leafWidth * 0.005 };
       });
 
     const makeHeadlightInnerMask = (side: 1 | -1) =>
-      buildConformingPatch(10, 5, (u, v) => {
-        const z = -1.89 + u * 0.41;
+      buildConformingPatch(12, 5, (u, v) => {
+        const z = -1.87 + u * 0.35;
         const leafWidth = Math.sin(Math.pow(u, 0.85) * Math.PI);
-        const sCenter = 0.44 + u * 0.16;
-        const halfS = 0.015 + leafWidth * 0.072;
+        const sCenter = 0.455 + u * 0.145;
+        const halfS = 0.01 + leafWidth * 0.044;
         const s = side * (sCenter + (v * 2 - 1) * halfS);
-        return { z, s, offset: 0.015 + leafWidth * 0.006 };
+        return { z, s, offset: 0.02 + leafWidth * 0.005 };
       });
 
     const makeHeadlightDRL = (side: 1 | -1) =>
-      buildConformingPatch(12, 2, (u, v) => {
-        // Crisp bright white LED signature tracing the lower-outer boomerang rim!
-        const z = -1.945 + u * 0.51;
+      buildConformingPatch(14, 2, (u, v) => {
+        // Crisp thin white LED signature tracing the lower-outer boomerang rim
+        const z = -1.915 + u * 0.43;
         const leafWidth = Math.sin(Math.pow(u, 0.82) * Math.PI);
-        const sLower = 0.42 + u * 0.18 + (0.02 + leafWidth * 0.11);
-        const s = side * (sLower + (v - 0.5) * 0.026);
-        return { z, s, offset: 0.017 + leafWidth * 0.006 };
+        const sLower = 0.44 + u * 0.16 + (0.012 + leafWidth * 0.068);
+        const s = side * (sLower + (v - 0.5) * 0.018);
+        return { z, s, offset: 0.022 + leafWidth * 0.005 };
       });
 
     const headHousingL = makeHeadlightHousing(-1);
@@ -478,10 +490,9 @@ function AquaNHP10Model({
         for (let iv = 0; iv <= vSegs; iv++) {
           const v = iv / vSegs;
           const x = (v * 2 - 1) * hw;
-          const ratio = Math.min(0.95, Math.abs(x) / 0.842);
+          const ratio = Math.min(0.95, Math.abs(x) / 0.835);
           const uz = Math.pow(Math.max(0, 1 - Math.pow(ratio, 2.27)), 1 / 2.35);
-          // Slight vertical curve matching front bumper profile
-          const noseBow = Math.sin(u * Math.PI) * 0.012;
+          const noseBow = Math.sin(u * Math.PI) * 0.01;
           const z = -1.25 - uz * (AQUA_HALF_L - 1.25) - zOutOffset - noseBow;
           positions.push(x, y, z);
         }
@@ -506,15 +517,15 @@ function AquaNHP10Model({
     const frontGrille = buildFrontNosePatch(0.23, 0.45, 0.47, 0.34, 0.014);
     const chromeLip = buildFrontNosePatch(0.195, 0.236, 0.45, 0.47, 0.019);
 
-    // 6. Curved Black Boomerang Front Fog-Lamp / Side Air-Intake Garnishes
+    // 6. Sleek, Slender Boomerang Front Fog-Lamp / Corner Air-Intake Garnishes
     const makeFogGarnish = (side: 1 | -1) =>
-      buildConformingPatch(8, 5, (u, v) => {
-        const z = -1.93 + u * 0.25;
-        const flare = Math.sin(u * Math.PI);
-        const sCenter = 0.81 - u * 0.06;
-        const halfS = 0.03 + flare * 0.075;
+      buildConformingPatch(10, 4, (u, v) => {
+        const z = -1.9 + u * 0.2;
+        const flare = Math.sin(Math.pow(u, 0.7) * Math.PI);
+        const sCenter = 0.83 - u * 0.05;
+        const halfS = 0.012 + flare * 0.04;
         const s = side * (sCenter + (v * 2 - 1) * halfS);
-        return { z, s, offset: 0.012 };
+        return { z, s, offset: 0.016 };
       });
     const fogL = makeFogGarnish(-1);
     const fogR = makeFogGarnish(1);
@@ -522,21 +533,20 @@ function AquaNHP10Model({
     // 7. FLUSH Curved Vertical NHP10 C-Pillar Taillights (ZERO floating!!)
     const makeTaillightRed = (side: 1 | -1) =>
       buildConformingPatch(10, 6, (u, v) => {
-        // Sweeps smoothly along the curved rear C-pillar from u=0 (upper pillar) to u=1 (rear shoulder)
-        const z = 1.56 + u * 0.36; // 1.56 -> 1.92
+        const z = 1.56 + u * 0.36;
         const taper = Math.sin(Math.pow(u, 0.75) * Math.PI);
         const sCenter = 0.44 + u * 0.22;
-        const halfS = 0.025 + taper * 0.065;
+        const halfS = 0.022 + taper * 0.058;
         const s = side * (sCenter + (v * 2 - 1) * halfS);
-        return { z, s, offset: 0.012 };
+        return { z, s, offset: 0.018 };
       });
 
     const makeTaillightClear = (side: 1 | -1) =>
       buildConformingPatch(6, 4, (u, v) => {
         const z = 1.7 + u * 0.14;
         const sCenter = 0.54 + u * 0.08;
-        const s = side * (sCenter + (v * 2 - 1) * 0.038);
-        return { z, s, offset: 0.015 };
+        const s = side * (sCenter + (v * 2 - 1) * 0.034);
+        return { z, s, offset: 0.021 };
       });
 
     const tailRedL = makeTaillightRed(-1);
@@ -548,21 +558,21 @@ function AquaNHP10Model({
     const roofSnow = buildConformingPatch(10, 10, (u, v) => {
       const z = -0.06 + u * 1.36;
       const s = (v * 2 - 1) * 0.38;
-      return { z, s, offset: 0.014 };
+      return { z, s, offset: 0.02 };
     });
 
-    // Compute exact surface positions for projector orbs, emblem, door handles
+    // Exact surface positions for sleek projector orbs & emblem
     const projPosR = evalAquaUpper(-1.74, 0.52).addScaledVector(
       evalAquaNormal(-1.74, 0.52),
-      0.018
+      0.016
     );
     const projPosL = evalAquaUpper(-1.74, -0.52).addScaledVector(
       evalAquaNormal(-1.74, -0.52),
-      0.018
+      0.016
     );
     const emblemPos = evalAquaUpper(-1.975, 0).addScaledVector(
       evalAquaNormal(-1.975, 0),
-      0.012
+      0.015
     );
 
     return {
@@ -573,6 +583,8 @@ function AquaNHP10Model({
       sideWinR,
       bPillarL,
       bPillarR,
+      visorL,
+      visorR,
       headHousingL,
       headHousingR,
       headMaskL,
@@ -638,6 +650,19 @@ function AquaNHP10Model({
       {[geometries.bPillarL, geometries.bPillarR].map((geo, idx) => (
         <mesh key={`bp-${idx}`} geometry={geo}>
           <meshStandardMaterial color="#12161d" roughness={0.4} side={THREE.DoubleSide} />
+        </mesh>
+      ))}
+
+      {/* Curved Surface-Conforming Smoked Rain Visors (ZERO sticking-out bars!) */}
+      {[geometries.visorL, geometries.visorR].map((geo, idx) => (
+        <mesh key={`vis-${idx}`} geometry={geo}>
+          <meshStandardMaterial
+            color="#0d131c"
+            roughness={0.2}
+            transparent
+            opacity={0.78}
+            side={THREE.DoubleSide}
+          />
         </mesh>
       ))}
 
@@ -717,10 +742,10 @@ function AquaNHP10Model({
           />
         </mesh>
       ))}
-      {/* Glowing Bi-Beam LED Projector Orbs nestled cleanly inside each lens */}
+      {/* Glowing Bi-Beam LED Projector Orbs nestled cleanly inside each sleek lens */}
       {[geometries.projPosL, geometries.projPosR].map((pos, idx) => (
-        <mesh key={`proj-${idx}`} position={[pos.x, pos.y, pos.z]}>
-          <sphereGeometry args={[0.042, 16, 12]} />
+        <mesh key={`proj-${idx}`} position={[pos.x, pos.y, pos.z]} scale={[1, 0.72, 1]}>
+          <sphereGeometry args={[0.03, 14, 10]} />
           <meshStandardMaterial
             color="#ffffff"
             emissive={lightsOn ? '#fff7dc' : '#dceeff'}
@@ -794,9 +819,9 @@ function AquaNHP10Model({
         </mesh>
       </group>
 
-      {/* Front License Plate */}
-      <mesh position={[0, 0.34, -2.042]}>
-        <boxGeometry args={[0.33, 0.165, 0.012]} />
+      {/* Front License Plate (positioned cleanly proud of curved grille) */}
+      <mesh position={[0, 0.34, -2.058]}>
+        <boxGeometry args={[0.33, 0.165, 0.014]} />
         <meshStandardMaterial color="#f1f5f9" roughness={0.5} />
       </mesh>
 
@@ -843,31 +868,16 @@ function AquaNHP10Model({
       </mesh>
 
       {/* ============================================================
-          6. Side Trim: Rain Visors, Chrome Door Handles, Mirrors, Badges
+          6. Side Trim: Chrome Door Handles, Mirrors, Badges
          ============================================================ */}
       {[-1, 1].map((side) => {
         const pHandleF = evalAquaUpper(0.14, side * 0.76);
         const pHandleR = evalAquaUpper(0.84, side * 0.75);
         const pBadge = evalAquaUpper(-0.82, side * 0.78);
         const pMirror = evalAquaUpper(-0.66, side * 0.7);
-        const pVisor = evalAquaUpper(0.32, side * 0.48);
 
         return (
           <group key={`trim-${side}`}>
-            {/* Slim Smoked Rain Visor */}
-            <mesh
-              position={[pVisor.x + side * 0.016, pVisor.y + 0.01, pVisor.z]}
-              rotation={[0.02, 0, side * 0.25]}
-            >
-              <boxGeometry args={[0.032, 0.038, 1.16]} />
-              <meshStandardMaterial
-                color="#0d131c"
-                roughness={0.18}
-                transparent
-                opacity={0.78}
-              />
-            </mesh>
-
             {/* Chrome Door Handles */}
             <mesh position={[pHandleF.x + side * 0.008, pHandleF.y, pHandleF.z]}>
               <boxGeometry args={[0.022, 0.026, 0.145]} />
