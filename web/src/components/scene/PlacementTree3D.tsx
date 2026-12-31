@@ -15,6 +15,7 @@ import {
   computePlacementWorldPoses,
   findStackedRiders,
   getPlacementDescendantIds,
+  getTiltedDimsCm,
   normalizeAngleDeg,
   resolveDragPosition,
   transformRiderWithBase,
@@ -150,6 +151,10 @@ export function PlacementTree3D({
             rearSeatD,
             rearSeatH
           ),
+        snapPlanes: {
+          xEdges: [-cargoW / 2, cargoW / 2, -rearSeatW / 2, rearSeatW / 2],
+          zEdges: [cargoD / 2, -cargoD / 2, -cargoD / 2 - rearSeatD],
+        },
       };
     }
     return {
@@ -700,10 +705,17 @@ function PlacementNode3D({
     placement.pos_z / 100,
   ];
   const rotYRad = THREE.MathUtils.degToRad(placement.rot_y);
-  const footprintW =
-    (mode === 'loading' ? gear.packed_w_cm : gear.deployed_w_cm) / 100;
-  const footprintD =
-    (mode === 'loading' ? gear.packed_d_cm : gear.deployed_d_cm) / 100;
+  const tilted =
+    mode === 'loading'
+      ? getTiltedDimsCm(
+          gear.packed_w_cm,
+          gear.packed_d_cm,
+          gear.packed_h_cm,
+          placement.config
+        )
+      : { w: gear.deployed_w_cm, d: gear.deployed_d_cm, h: gear.deployed_h_cm };
+  const footprintW = tilted.w / 100;
+  const footprintD = tilted.d / 100;
 
   return (
     <>

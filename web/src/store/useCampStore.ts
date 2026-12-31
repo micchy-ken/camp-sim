@@ -1,5 +1,8 @@
 import { create } from 'zustand';
-import { getVehicleExtendedSpec } from '../utils/vehicleSpecs';
+import {
+  getLoadingCeilingCm,
+  getVehicleExtendedSpec,
+} from '../utils/vehicleSpecs';
 import { api, ApiError, setStoredApiKey } from '../api/client';
 import {
   buildHomeSpaceBoxes,
@@ -7,9 +10,12 @@ import {
   computePlacementWorldPoses,
   findStackedRiders,
   getPlacementDescendantIds,
+  getTiltedDimsCm,
+  getVerticalOrientation,
   normalizeAngleDeg,
   transformRiderWithBase,
   worldPoseToLocalPlacement,
+  type VerticalOrientation,
 } from '../utils/placementPhysics';
 import {
   computeDeployedHomeItemMap,
@@ -170,6 +176,11 @@ interface CampState {
     updates: { id: string; patch: Partial<Placement> }[]
   ) => void;
   rotatePlacementBy: (id: string, deltaDeg: number) => void;
+  setPlacementVerticalOrientation: (
+    id: string,
+    orientation: VerticalOrientation
+  ) => void;
+  cyclePlacementVerticalOrientation: (id: string) => void;
   deletePlacement: (id: string) => void;
   reparentPlacement: (id: string, newParentId: string | null) => void;
   storePlacementToWarehouse: (placementId: string) => Promise<void>;
@@ -683,11 +694,36 @@ export const useCampStore = create<CampState>((set, get) => ({
     ),
 
   addPlacement: (gearId, parentPlacementId = null) => {
-    const { gearCatalog, mode, placements, activePreset } = get();
+    const { gearCatalog, mode, placements, homeItems, activePreset } = get();
     const gear = gearCatalog.find((g) => g.id === gearId);
     if (!gear || !activePreset) return;
 
+    // Enforce owned gear count limit (physical homeItems count or catalog owned_qty)
+    const matchingHomeItems = homeItems.filter((h) => h.gear_id === gear.id);
+    const ownedCount =
+      matchingHomeItems.length > 0
+        ? matchingHomeItems.length
+        : Math.max(0, gear.owned_qty ?? 1);
     const existingSameMode = placements.filter((p) => p.mode === mode);
+    const placedSameGear = existingSameMode.filter((p) => p.gear_id === gear.id);
+
+    if (placedSameGear.length >= ownedCount) {
+      get().showToast(
+        `「${gear.name}」は所持数（${ownedCount}個）すべて配置済みです`
+      );
+      return;
+    }
+
+    // Link to an unused homeItem of the same gear if available
+    const usedHomeIds = new Set(
+      placedSameGear
+        .map((p) =>
+          typeof p.config?.homeItemId === 'string' ? p.config.homeItemId : null
+        )
+        .filter((x): x is string => Boolean(x))
+    );
+    const freeHomeItem = matchingHomeItems.find((h) => !usedHomeIds.has(h.id));
+
     const offsetStep = (existingSameMode.length % 5) * 18 - 36;
 
     // Default position inside parent vs root
@@ -713,28 +749,34 @@ export const useCampStore = create<CampState>((set, get) => ({
       }
     }
 
+    const baseConfig: Record<string, unknown> =
+      gear.shape_preset === 'shanty_r'
+        ? { shantyPattern: 6, sideMesh: true }
+        : {};
+    if (freeHomeItem) {
+      baseConfig.homeItemId = freeHomeItem.id;
+    }
+
     const newPlacement: Placement = {
       id: createUuid(),
       preset_id: activePreset.id,
       gear_id: gear.id,
       mode,
       parent_placement_id: parentPlacementId,
-      label: gear.name,
+      label: freeHomeItem?.label || gear.name,
       pos_x: Math.round(pos_x),
       pos_y: Math.round(pos_y),
       pos_z: Math.round(pos_z),
       rot_y: 0,
-      color_override: null,
+      color_override: freeHomeItem?.color_override ?? null,
       is_lit: gear.is_light_source,
-      config:
-        gear.shape_preset === 'shanty_r'
-          ? { shantyPattern: 6, sideMesh: true }
-          : {},
+      config: baseConfig,
     };
 
     set({
       placements: [...placements, newPlacement],
       selectedPlacementId: newPlacement.id,
+      siteCarSelected: false,
       isDirty: true,
     });
   },
@@ -1133,6 +1175,93 @@ export const useCampStore = create<CampState>((set, get) => ({
     if (!target) return;
     const nextDeg = Math.round(normalizeAngleDeg(target.rot_y + deltaDeg));
     get().updatePlacement(id, { rot_y: nextDeg });
+  },
+
+  setPlacementVerticalOrientation: (id, orientation) => {
+    const { placements, gearCatalog, activePreset, vehicles } = get();
+    const target = placements.find((p) => p.id === id && p.mode === 'loading');
+    if (!target) return;
+    const gear = gearCatalog.find((g) => g.id === target.gear_id);
+    if (!gear) return;
+
+    const oldDims = getTiltedDimsCm(
+      gear.packed_w_cm,
+      gear.packed_d_cm,
+      gear.packed_h_cm,
+      target.config
+    );
+    const nextRotX = orientation === 'stand_depth' ? 90 : 0;
+    const nextRotZ = orientation === 'stand_width' ? 90 : 0;
+    const nextConfig: Record<string, unknown> = {
+      ...(target.config ?? {}),
+      rot_x: nextRotX,
+      rot_z: nextRotZ,
+    };
+    const newDims = getTiltedDimsCm(
+      gear.packed_w_cm,
+      gear.packed_d_cm,
+      gear.packed_h_cm,
+      nextConfig
+    );
+
+    const gearById = new Map(gearCatalog.map((g) => [g.id, g]));
+    const loadingList = placements.filter((p) => p.mode === 'loading');
+    const poses = computePlacementWorldPoses(loadingList);
+    const boxes = buildPlacementWorldBoxes(loadingList, poses, gearById, 'loading');
+    const descendants = getPlacementDescendantIds(id, loadingList);
+    const riders = findStackedRiders(id, boxes).filter((r) => !descendants.has(r.id));
+    const dh = newDims.h - oldDims.h;
+    const riderIds = new Set(riders.map((r) => r.id));
+
+    set((s) => ({
+      placements: s.placements.map((p) => {
+        if (p.id === id) return { ...p, config: nextConfig };
+        if (riderIds.has(p.id)) {
+          return { ...p, pos_y: Math.max(0, Math.round((p.pos_y + dh) * 2) / 2) };
+        }
+        return p;
+      }),
+      isDirty: true,
+    }));
+
+    if (activePreset && !target.parent_placement_id) {
+      const v = activePreset.vehicle_id
+        ? vehicles.find((x) => x.id === activePreset.vehicle_id)
+        : undefined;
+      const spec = getVehicleExtendedSpec(
+        v,
+        activePreset.cargo_w_cm,
+        activePreset.cargo_h_cm
+      );
+      const ceiling = getLoadingCeilingCm(
+        target.pos_x,
+        target.pos_z,
+        activePreset.cargo_w_cm,
+        activePreset.cargo_d_cm,
+        activePreset.cargo_h_cm,
+        spec.rearSeatW,
+        spec.rearSeatD,
+        spec.rearSeatH
+      );
+      if (target.pos_y + newDims.h > ceiling + 0.5) {
+        get().showToast(
+          `縦置き（高さ ${newDims.h}cm）が天井 ${ceiling}cm を超えています。後部座席や車外へ移動できます`
+        );
+      }
+    }
+  },
+
+  cyclePlacementVerticalOrientation: (id) => {
+    const target = get().placements.find((p) => p.id === id && p.mode === 'loading');
+    if (!target) return;
+    const curr = getVerticalOrientation(target.config);
+    const next: VerticalOrientation =
+      curr === 'flat'
+        ? 'stand_depth'
+        : curr === 'stand_depth'
+          ? 'stand_width'
+          : 'flat';
+    get().setPlacementVerticalOrientation(id, next);
   },
 
   deletePlacement: (id) =>

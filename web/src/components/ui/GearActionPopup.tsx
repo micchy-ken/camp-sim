@@ -27,6 +27,10 @@ import {
   getShelfTierTopCm,
   isStorageContainerGear,
 } from '../../types';
+import {
+  getVerticalOrientation,
+  type VerticalOrientation,
+} from '../../utils/placementPhysics';
 
 export function GearActionPopup() {
   const {
@@ -49,6 +53,7 @@ export function GearActionPopup() {
     storePlacementToWarehouse,
     addPlacementToOtherMode,
     movePlacementToLoadingZone,
+    setPlacementVerticalOrientation,
     updateHomeItem,
     deleteHomeItem,
     toggleHomeItemCarryOut,
@@ -439,6 +444,25 @@ export function GearActionPopup() {
               >
                 車外へ出す
               </button>
+            </div>
+            <div className="gear-popup-btn-row-3">
+              {(
+                [
+                  ['flat', '平置き'],
+                  ['stand_depth', '縦置きA'],
+                  ['stand_width', '縦置きB'],
+                ] as [VerticalOrientation, string][]
+              ).map(([ori, label]) => (
+                <button
+                  key={ori}
+                  className={`btn btn-xs ${
+                    getVerticalOrientation(pl.config) === ori ? 'btn-active' : ''
+                  }`}
+                  onClick={() => setPlacementVerticalOrientation(pl.id, ori)}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
             <button
               className={`btn btn-full ${

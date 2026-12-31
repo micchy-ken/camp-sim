@@ -37,6 +37,10 @@ import {
   classifyLoadingZone,
   getVehicleExtendedSpec,
 } from '../../utils/vehicleSpecs';
+import {
+  getVerticalOrientation,
+  type VerticalOrientation,
+} from '../../utils/placementPhysics';
 
 export function RightInspector() {
   const {
@@ -56,6 +60,7 @@ export function RightInspector() {
     selectSiteCar,
     updateSiteCar,
     movePlacementToLoadingZone,
+    setPlacementVerticalOrientation,
     updateActivePresetMeta,
     updatePlacement,
     rotatePlacementBy,
@@ -605,26 +610,55 @@ export function RightInspector() {
             </label>
 
             {mode === 'loading' && (
-              <div className="field">
-                <span className="field-label">積載エリア移動</span>
-                <div className="chip-grid chip-grid-3">
-                  {(
-                    [
-                      ['trunk', '荷室へ'],
-                      ['rear_seat', '後部座席へ'],
-                      ['outside', '車外へ'],
-                    ] as [LoadingZone, string][]
-                  ).map(([z, label]) => (
-                    <button
-                      key={z}
-                      className="chip"
-                      onClick={() => movePlacementToLoadingZone(selected.id, z)}
-                    >
-                      {label}
-                    </button>
-                  ))}
+              <>
+                <div className="field">
+                  <span className="field-label">積載エリア移動</span>
+                  <div className="chip-grid chip-grid-3">
+                    {(
+                      [
+                        ['trunk', '荷室へ'],
+                        ['rear_seat', '後部座席へ'],
+                        ['outside', '車外へ'],
+                      ] as [LoadingZone, string][]
+                    ).map(([z, label]) => (
+                      <button
+                        key={z}
+                        className="chip"
+                        onClick={() => movePlacementToLoadingZone(selected.id, z)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
+
+                <div className="field">
+                  <span className="field-label">縦回転（立てて積む）</span>
+                  <div className="chip-grid chip-grid-3">
+                    {(
+                      [
+                        ['flat', '平置き'],
+                        ['stand_depth', '縦置きA'],
+                        ['stand_width', '縦置きB'],
+                      ] as [VerticalOrientation, string][]
+                    ).map(([ori, label]) => (
+                      <button
+                        key={ori}
+                        className={`chip ${
+                          getVerticalOrientation(selected.config) === ori
+                            ? 'active'
+                            : ''
+                        }`}
+                        onClick={() =>
+                          setPlacementVerticalOrientation(selected.id, ori)
+                        }
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
             )}
 
             {/* Parent / Nesting Selector */}

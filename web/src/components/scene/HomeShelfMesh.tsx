@@ -5,6 +5,7 @@ import { getShelfTierTopCm, type HomeShelf } from '../../types';
 interface HomeShelfMeshProps {
   shelf: HomeShelf;
   isSelected: boolean;
+  onSelectShelf?: () => void;
   onTierTap?: (tierIndex: number, e: ThreeEvent<MouseEvent>) => void;
 }
 
@@ -32,6 +33,7 @@ const STYLE_COLORS = {
 export function HomeShelfMesh({
   shelf,
   isSelected,
+  onSelectShelf,
   onTierTap,
 }: HomeShelfMeshProps) {
   const w = shelf.width_cm / 100;
@@ -57,11 +59,22 @@ export function HomeShelfMesh({
     [w / 2 - postSize / 2, d / 2 - postSize / 2],
   ];
 
+  const handleShelfClick = (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    onSelectShelf?.();
+  };
+
   return (
     <group>
       {/* 4 Upright Corner Posts */}
       {postOffsets.map(([px, pz], idx) => (
-        <mesh key={idx} position={[px, h / 2, pz]} castShadow receiveShadow>
+        <mesh
+          key={idx}
+          position={[px, h / 2, pz]}
+          castShadow
+          receiveShadow
+          onClick={handleShelfClick}
+        >
           <boxGeometry args={[postSize, h, postSize]} />
           <meshStandardMaterial
             color={palette.post}
@@ -72,7 +85,11 @@ export function HomeShelfMesh({
       ))}
 
       {/* Rear Horizontal Stabilizer Bars */}
-      <mesh position={[0, h * 0.92, -d / 2 + 0.015]} castShadow>
+      <mesh
+        position={[0, h * 0.92, -d / 2 + 0.015]}
+        castShadow
+        onClick={handleShelfClick}
+      >
         <boxGeometry args={[w - postSize, 0.025, 0.02]} />
         <meshStandardMaterial
           color={palette.post}
@@ -80,7 +97,11 @@ export function HomeShelfMesh({
           roughness={0.5}
         />
       </mesh>
-      <mesh position={[0, h * 0.45, -d / 2 + 0.015]} castShadow>
+      <mesh
+        position={[0, h * 0.45, -d / 2 + 0.015]}
+        castShadow
+        onClick={handleShelfClick}
+      >
         <boxGeometry args={[w - postSize, 0.018, 0.016]} />
         <meshStandardMaterial
           color={palette.post}
@@ -96,14 +117,14 @@ export function HomeShelfMesh({
           <mesh
             castShadow
             receiveShadow
-            onClick={
-              onTierTap
-                ? (e) => {
-                    e.stopPropagation();
-                    onTierTap(idx, e);
-                  }
-                : undefined
-            }
+            onClick={(e) => {
+              e.stopPropagation();
+              if (onTierTap) {
+                onTierTap(idx, e);
+              } else {
+                onSelectShelf?.();
+              }
+            }}
           >
             <boxGeometry args={[w - postSize * 0.6, plankThickness, d - 0.02]} />
             <meshStandardMaterial

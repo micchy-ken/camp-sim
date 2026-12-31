@@ -1,4 +1,6 @@
+import * as THREE from 'three';
 import type { GearItem, Placement, ShantyConfig, SimMode, TimeOfDay } from '../../types';
+import { getTiltedDimsCm } from '../../utils/placementPhysics';
 import { ShantyRModel } from './ShantyRModel';
 
 interface GearMeshProps {
@@ -401,17 +403,42 @@ export function GearMesh({
     }
   };
 
+  const tilted =
+    mode === 'loading'
+      ? getTiltedDimsCm(
+          gear.packed_w_cm,
+          gear.packed_d_cm,
+          gear.packed_h_cm,
+          placement.config
+        )
+      : { w: gear.deployed_w_cm, d: gear.deployed_d_cm, h: gear.deployed_h_cm, rotXDeg: 0, rotZDeg: 0 };
+  const isVerticallyTilted =
+    mode === 'loading' && (tilted.rotXDeg !== 0 || tilted.rotZDeg !== 0);
+  const tiltedH = tilted.h / 100;
+  const rotXRad = THREE.MathUtils.degToRad(tilted.rotXDeg);
+  const rotZRad = THREE.MathUtils.degToRad(tilted.rotZDeg);
+  const ghostFootprintR = Math.max(tilted.w / 100, tilted.d / 100);
+
   return (
     <group>
-      {renderShape()}
+      {isVerticallyTilted ? (
+        <group
+          position={[0, tiltedH / 2, 0]}
+          rotation={[rotXRad, 0, rotZRad]}
+        >
+          <group position={[0, -h / 2, 0]}>{renderShape()}</group>
+        </group>
+      ) : (
+        renderShape()
+      )}
 
       {/* Ghosted ("Carried Out in Car") subtle cyan rim indicator */}
       {ghosted && (
         <mesh position={[0, 0.008, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <ringGeometry
             args={[
-              Math.max(w, d) * 0.46,
-              Math.max(w, d) * 0.5 + 0.02,
+              ghostFootprintR * 0.46,
+              ghostFootprintR * 0.5 + 0.02,
               28,
             ]}
           />

@@ -29,6 +29,7 @@ export function LeftSidebar() {
     activePreset,
     vehicles,
     placements,
+    homeItems,
     gearCatalog,
     selectedPlacementId,
     siteCarSelected,
@@ -364,10 +365,14 @@ export function LeftSidebar() {
                 mode === 'loading'
                   ? `${gear.packed_w_cm}×${gear.packed_d_cm}×${gear.packed_h_cm}cm`
                   : `${gear.deployed_w_cm}×${gear.deployed_d_cm}×${gear.deployed_h_cm}cm`;
-              const loadedCount = placements.filter(
-                (p) => p.mode === 'loading' && p.gear_id === gear.id
+              const homeCount = homeItems.filter((h) => h.gear_id === gear.id).length;
+              const ownedCount =
+                homeCount > 0 ? homeCount : Math.max(0, gear.owned_qty ?? 1);
+              const placedInMode = placements.filter(
+                (p) => p.mode === mode && p.gear_id === gear.id
               ).length;
-              const atHome = Math.max(0, (gear.owned_qty ?? 1) - loadedCount);
+              const remaining = Math.max(0, ownedCount - placedInMode);
+              const isExhausted = remaining <= 0;
 
               return (
                 <div key={gear.id} className="catalog-item">
@@ -379,7 +384,7 @@ export function LeftSidebar() {
                     <div className="list-row-text">
                       <div className="list-row-title">{gear.name}</div>
                       <div className="list-row-sub">
-                        {gear.shape_preset} ・ {sizeStr} ・ 家残:{atHome} / 車載:{loadedCount}
+                        {sizeStr} ・ 所持:{ownedCount} / {mode === 'loading' ? '車載' : '設営'}:{placedInMode} (残:{remaining})
                       </div>
                     </div>
                     <button
@@ -393,13 +398,17 @@ export function LeftSidebar() {
                   <div className="catalog-actions">
                     <button
                       className="btn btn-xs"
+                      disabled={isExhausted}
                       onClick={() => addPlacement(gear.id, null)}
                     >
-                      + 直置き
+                      {isExhausted
+                        ? `上限済 (${placedInMode}/${ownedCount})`
+                        : `+ 直置き (残${remaining})`}
                     </button>
                     {selectedCanContain && selectedPlacement && (
                       <button
                         className="btn btn-xs btn-primary"
+                        disabled={isExhausted}
                         onClick={() =>
                           addPlacement(gear.id, selectedPlacement.id)
                         }

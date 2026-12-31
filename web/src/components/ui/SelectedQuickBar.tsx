@@ -9,6 +9,7 @@ import {
   Layers,
   Car,
   Home,
+  FlipVertical2,
 } from 'lucide-react';
 import { useCampStore } from '../../store/useCampStore';
 import {
@@ -17,6 +18,7 @@ import {
   type HomeItem,
   type Placement,
 } from '../../types';
+import { getVerticalOrientation } from '../../utils/placementPhysics';
 import {
   LOADING_ZONE_LABELS,
   classifyLoadingZone,
@@ -46,6 +48,7 @@ export function SelectedQuickBar() {
     updateSiteCar,
     selectHomeItem,
     rotatePlacementBy,
+    cyclePlacementVerticalOrientation,
     reparentPlacement,
     storePlacementToWarehouse,
     storePlacementToShelf,
@@ -568,6 +571,9 @@ export function SelectedQuickBar() {
     return canTierContain(cg, gear, 'loading');
   });
 
+  const verticalOrient =
+    pl.mode === 'loading' ? getVerticalOrientation(pl.config) : 'flat';
+
   return (
     <div className="quick-bar-anchor">
       {pickerOpen && (
@@ -724,6 +730,24 @@ export function SelectedQuickBar() {
               <RotateCw size={13} />
               <span>+45°</span>
             </button>
+            {pl.mode === 'loading' && (
+              <button
+                className={`btn btn-xs quick-bar-btn ${
+                  verticalOrient !== 'flat' ? 'btn-amber' : ''
+                }`}
+                onClick={() => cyclePlacementVerticalOrientation(pl.id)}
+                title="縦回転（平置き → 縦立て前後 → 縦立て左右）"
+              >
+                <FlipVertical2 size={13} />
+                <span>
+                  {verticalOrient === 'flat'
+                    ? '縦回転'
+                    : verticalOrient === 'stand_depth'
+                      ? '縦A'
+                      : '縦B'}
+                </span>
+              </button>
+            )}
           </div>
 
           <button

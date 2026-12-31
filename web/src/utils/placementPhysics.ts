@@ -161,9 +161,7 @@ export function buildPlacementWorldBoxes(
         continue;
       }
     }
-    const rawW = usePacked ? g.packed_w_cm : g.deployed_w_cm;
-    const rawD = usePacked ? g.packed_d_cm : g.deployed_d_cm;
-    const sz = getEffectiveSizeCm(g, usePacked, pose.rotY);
+    const sz = getEffectiveSizeCm(g, usePacked, pose.rotY, p.config);
     boxes.push({
       id: p.id,
       gear: g,
@@ -174,8 +172,8 @@ export function buildPlacementWorldBoxes(
       w: sz.w,
       d: sz.d,
       h: sz.h,
-      rawW,
-      rawD,
+      rawW: sz.rawW,
+      rawD: sz.rawD,
       isSolid: isSolidGear(g, usePacked),
     });
   }
@@ -244,27 +242,71 @@ export interface SpaceBounds {
   ceilingY: number;
   /** Optional zone-dependent ceiling height (e.g. trunk vs rear seat vs outside) */
   getCeilingY?: (x: number, z: number) => number;
+  /** Optional magnetic wall snap planes (cm) for flush car loading */
+  snapPlanes?: {
+    xEdges: number[];
+    zEdges: number[];
+  };
 }
 
-const GAP_CM = 1; // 1cm gap between adjacent items to avoid Z-fighting
-const STACK_TOLERANCE_CM = 4.5;
+export type VerticalOrientation = 'flat' | 'stand_depth' | 'stand_width';
 
-/** Compute effective XZ bounding box dimensions given Y rotation */
+/** Read vertical orientation (rot_x / rot_z) from placement.config */
+export function getVerticalOrientation(
+  config?: Record<string, unknown>
+): VerticalOrientation {
+  const rx = typeof config?.rot_x === 'number' ? Math.round(config.rot_x) : 0;
+  const rz = typeof config?.rot_z === 'number' ? Math.round(config.rot_z) : 0;
+  if (Math.abs(rx % 180) === 90) return 'stand_depth';
+  if (Math.abs(rz % 180) === 90) return 'stand_width';
+  return 'flat';
+}
+
+/** Return effective unrotated (w, d, h) in cm after vertical 90° tilt */
+export function getTiltedDimsCm(
+  rawW: number,
+  rawD: number,
+  rawH: number,
+  config?: Record<string, unknown>
+): { w: number; d: number; h: number; rotXDeg: number; rotZDeg: number } {
+  const orient = getVerticalOrientation(config);
+  if (orient === 'stand_depth') {
+    // Pitch 90° around X: depth becomes height, height becomes depth
+    return { w: rawW, d: rawH, h: rawD, rotXDeg: 90, rotZDeg: 0 };
+  }
+  if (orient === 'stand_width') {
+    // Roll 90° around Z: width becomes height, height becomes width
+    return { w: rawH, d: rawD, h: rawW, rotXDeg: 0, rotZDeg: 90 };
+  }
+  return { w: rawW, d: rawD, h: rawH, rotXDeg: 0, rotZDeg: 0 };
+}
+
+const GAP_CM = 1; // 1cm gap between adjacent items in setup/home
+const STACK_TOLERANCE_CM = 4.5;
+const SNAP_THRESHOLD_CM = 5.5;
+
+/** Compute effective XZ bounding box dimensions given Y rotation & optional vertical tilt */
 export function getEffectiveSizeCm(
   gear: GearItem,
   usePackedSize: boolean,
-  rotYDeg: number
-): { w: number; d: number; h: number } {
-  const rawW = usePackedSize ? gear.packed_w_cm : gear.deployed_w_cm;
-  const rawD = usePackedSize ? gear.packed_d_cm : gear.deployed_d_cm;
-  const rawH = usePackedSize ? gear.packed_h_cm : gear.deployed_h_cm;
+  rotYDeg: number,
+  config?: Record<string, unknown>
+): { w: number; d: number; h: number; rawW: number; rawD: number } {
+  const baseW = usePackedSize ? gear.packed_w_cm : gear.deployed_w_cm;
+  const baseD = usePackedSize ? gear.packed_d_cm : gear.deployed_d_cm;
+  const baseH = usePackedSize ? gear.packed_h_cm : gear.deployed_h_cm;
+  const tilted = usePackedSize
+    ? getTiltedDimsCm(baseW, baseD, baseH, config)
+    : { w: baseW, d: baseD, h: baseH };
   const rad = (rotYDeg * Math.PI) / 180;
   const cos = Math.abs(Math.cos(rad));
   const sin = Math.abs(Math.sin(rad));
   return {
-    w: rawW * cos + rawD * sin,
-    d: rawW * sin + rawD * cos,
-    h: rawH,
+    w: tilted.w * cos + tilted.d * sin,
+    d: tilted.w * sin + tilted.d * cos,
+    h: tilted.h,
+    rawW: tilted.w,
+    rawD: tilted.d,
   };
 }
 
@@ -302,12 +344,13 @@ function overlaps3D(
   aw: number,
   ah: number,
   ad: number,
-  b: SpatialBox
+  b: SpatialBox,
+  gapCm = GAP_CM
 ): boolean {
-  const eps = 0.5;
+  const eps = 0.25;
   return (
-    Math.abs(ax - b.x) < (aw + b.w) / 2 + GAP_CM - eps &&
-    Math.abs(az - b.z) < (ad + b.d) / 2 + GAP_CM - eps &&
+    Math.abs(ax - b.x) < (aw + b.w) / 2 + gapCm - eps &&
+    Math.abs(az - b.z) < (ad + b.d) / 2 + gapCm - eps &&
     ay < b.y + b.h - eps &&
     ay + ah > b.y + eps
   );
@@ -487,9 +530,15 @@ function tryPlaceAt(
     if (topOff > maxRiderTopOffset) maxRiderTopOffset = topOff;
   }
 
+  const effGap = modeContext === 'loading' ? 0 : GAP_CM;
+  const roundCoord = (v: number) =>
+    modeContext === 'loading' ? Math.round(v * 2) / 2 : Math.round(v);
+
   // Find solid obstacles overlapping mover's XZ footprint
   const xzHits = obstacles.filter(
-    (b) => b.isSolid && overlapsXZ(cx, cz, mover.w, mover.d, b.x, b.z, b.w, b.d, GAP_CM)
+    (b) =>
+      b.isSolid &&
+      overlapsXZ(cx, cz, mover.w, mover.d, b.x, b.z, b.w, b.d, effGap - 0.25)
   );
 
   let targetY = bounds.floorY;
@@ -519,23 +568,106 @@ function tryPlaceAt(
   // Verify ZERO 3D collision for mover AND every rider at this resolved height
   for (const obs of obstacles) {
     if (!obs.isSolid) continue;
-    if (overlaps3D(cx, targetY, cz, mover.w, mover.h, mover.d, obs)) {
+    if (overlaps3D(cx, targetY, cz, mover.w, mover.h, mover.d, obs, effGap)) {
       return null;
     }
     for (const r of riders) {
       const rx = cx + (r.x - mover.x);
       const ry = targetY + (r.y - mover.y);
       const rz = cz + (r.z - mover.z);
-      if (overlaps3D(rx, ry, rz, r.w, r.h, r.d, obs)) {
+      if (overlaps3D(rx, ry, rz, r.w, r.h, r.d, obs, effGap)) {
         return null;
       }
     }
   }
 
   return {
-    x: Math.round(cx),
-    y: Math.round(targetY),
-    z: Math.round(cz),
+    x: roundCoord(cx),
+    y: roundCoord(targetY),
+    z: roundCoord(cz),
+  };
+}
+
+/**
+ * Compute magnetic flush-snap coordinates for Car Loading mode:
+ * snaps item edges cleanly against trunk/rear-seat walls AND adjacent gear faces!
+ */
+function snapLoadingCoords(
+  targetX: number,
+  targetZ: number,
+  mover: SpatialBox,
+  obstacles: SpatialBox[],
+  bounds: SpaceBounds
+): { x: number; z: number; snapped: boolean } {
+  let bestX = targetX;
+  let bestXDist = SNAP_THRESHOLD_CM + 0.01;
+  let bestZ = targetZ;
+  let bestZDist = SNAP_THRESHOLD_CM + 0.01;
+
+  const tryX = (candX: number) => {
+    const dist = Math.abs(targetX - candX);
+    if (dist < bestXDist) {
+      bestXDist = dist;
+      bestX = candX;
+    }
+  };
+  const tryZ = (candZ: number) => {
+    const dist = Math.abs(targetZ - candZ);
+    if (dist < bestZDist) {
+      bestZDist = dist;
+      bestZ = candZ;
+    }
+  };
+
+  // 1. Snap flush to trunk / rear-seat wall planes
+  if (bounds.snapPlanes) {
+    for (const xEdge of bounds.snapPlanes.xEdges) {
+      tryX(xEdge + mover.w / 2); // mover left face flush on xEdge
+      tryX(xEdge - mover.w / 2); // mover right face flush on xEdge
+    }
+    for (const zEdge of bounds.snapPlanes.zEdges) {
+      tryZ(zEdge + mover.d / 2); // mover back face flush on zEdge
+      tryZ(zEdge - mover.d / 2); // mover front face flush on zEdge
+    }
+  }
+
+  // 2. Snap flush to neighboring solid gear faces (0cm flush contact!)
+  for (const obs of obstacles) {
+    if (!obs.isSolid) continue;
+    const zNear = Math.abs(targetZ - obs.z) <= (mover.d + obs.d) / 2 + 3;
+    const xNear = Math.abs(targetX - obs.x) <= (mover.w + obs.w) / 2 + 3;
+
+    if (zNear) {
+      tryX(obs.x - (obs.w + mover.w) / 2); // flush on obstacle's left face
+      tryX(obs.x + (obs.w + mover.w) / 2); // flush on obstacle's right face
+      // Also align front/back edges when side-by-side
+      if (Math.abs(Math.abs(targetX - obs.x) - (obs.w + mover.w) / 2) <= SNAP_THRESHOLD_CM) {
+        const alignThresh = 3.5;
+        const backAlign = obs.z - obs.d / 2 + mover.d / 2;
+        const frontAlign = obs.z + obs.d / 2 - mover.d / 2;
+        if (Math.abs(targetZ - backAlign) <= alignThresh) tryZ(backAlign);
+        if (Math.abs(targetZ - frontAlign) <= alignThresh) tryZ(frontAlign);
+      }
+    }
+
+    if (xNear) {
+      tryZ(obs.z - (obs.d + mover.d) / 2); // flush on obstacle's back face
+      tryZ(obs.z + (obs.d + mover.d) / 2); // flush on obstacle's front face
+      // Also align left/right edges when front-to-back
+      if (Math.abs(Math.abs(targetZ - obs.z) - (obs.d + mover.d) / 2) <= SNAP_THRESHOLD_CM) {
+        const alignThresh = 3.5;
+        const leftAlign = obs.x - obs.w / 2 + mover.w / 2;
+        const rightAlign = obs.x + obs.w / 2 - mover.w / 2;
+        if (Math.abs(targetX - leftAlign) <= alignThresh) tryX(leftAlign);
+        if (Math.abs(targetX - rightAlign) <= alignThresh) tryX(rightAlign);
+      }
+    }
+  }
+
+  return {
+    x: bestX,
+    z: bestZ,
+    snapped: bestXDist <= SNAP_THRESHOLD_CM || bestZDist <= SNAP_THRESHOLD_CM,
   };
 }
 
@@ -569,6 +701,25 @@ export function resolveDragPosition(params: {
 
   const movingIds = new Set<string>([mover.id, ...riders.map((r) => r.id)]);
   const obstacles = allBoxes.filter((b) => !movingIds.has(b.id) && b.isSolid);
+  const effGap = modeContext === 'loading' ? 0 : GAP_CM;
+
+  // 0. Magnetic flush snap to walls & neighboring gear in Car Loading mode
+  if (modeContext === 'loading') {
+    const snap = snapLoadingCoords(targetX, targetZ, mover, obstacles, bounds);
+    if (snap.snapped) {
+      const snappedRes = tryPlaceAt(
+        snap.x,
+        snap.z,
+        mover,
+        riders,
+        obstacles,
+        bounds,
+        usePackedMover,
+        modeContext
+      );
+      if (snappedRes) return snappedRes;
+    }
+  }
 
   // 1. Direct spot (grounded or stacked cleanly on top of valid support)
   const direct = tryPlaceAt(
@@ -583,16 +734,16 @@ export function resolveDragPosition(params: {
   );
   if (direct) return direct;
 
-  // 2. Slide candidates around overlapping obstacles' 4 edges
+  // 2. Slide candidates around overlapping obstacles' 4 edges (flush 0cm in loading!)
   const clamped = clampToBounds(targetX, targetZ, mover.w, mover.d, bounds);
   const xzHits = obstacles.filter((b) =>
-    overlapsXZ(clamped.x, clamped.z, mover.w, mover.d, b.x, b.z, b.w, b.d, GAP_CM)
+    overlapsXZ(clamped.x, clamped.z, mover.w, mover.d, b.x, b.z, b.w, b.d, effGap)
   );
 
   const candidates: { x: number; z: number }[] = [];
   for (const hit of xzHits) {
-    const pushX = (mover.w + hit.w) / 2 + GAP_CM + 0.5;
-    const pushZ = (mover.d + hit.d) / 2 + GAP_CM + 0.5;
+    const pushX = (mover.w + hit.w) / 2 + (modeContext === 'loading' ? 0 : GAP_CM + 0.5);
+    const pushZ = (mover.d + hit.d) / 2 + (modeContext === 'loading' ? 0 : GAP_CM + 0.5);
     candidates.push(
       { x: hit.x - pushX, z: clamped.z },
       { x: hit.x + pushX, z: clamped.z },

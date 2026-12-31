@@ -67,6 +67,7 @@ export function SelectionRing3D({
          ============================================================ */}
       <mesh
         rotation={[-Math.PI / 2, 0, 0]}
+        onClick={(e) => e.stopPropagation()}
         onPointerDown={(e) => {
           e.stopPropagation();
           onCenterPointerDown(e);
@@ -146,6 +147,7 @@ export function SelectionRing3D({
             {idx === 0 ? (
               <mesh
                 rotation={[Math.PI / 2, 0, 0]}
+                onClick={(e) => e.stopPropagation()}
                 onPointerDown={(e) => {
                   e.stopPropagation();
                   onRingPointerDown(e);
@@ -156,6 +158,7 @@ export function SelectionRing3D({
               </mesh>
             ) : (
               <mesh
+                onClick={(e) => e.stopPropagation()}
                 onPointerDown={(e) => {
                   e.stopPropagation();
                   onRingPointerDown(e);
@@ -173,6 +176,7 @@ export function SelectionRing3D({
       <mesh
         position={[0, 0.006, 0]}
         rotation={[-Math.PI / 2, 0, 0]}
+        onClick={(e) => e.stopPropagation()}
         onPointerDown={(e) => {
           e.stopPropagation();
           onRingPointerDown(e);

@@ -890,6 +890,7 @@ function HomeItemNode3D({
         ref={setGroupObj}
         position={posM}
         rotation={[0, rotYRad, 0]}
+        onClick={(e) => e.stopPropagation()}
         onPointerDown={onPointerDown}
       >
         <GearMesh
@@ -993,14 +994,11 @@ function HomeShelfNode3D({
         ref={setGroupObj}
         position={[shelf.pos_x / 100, 0, shelf.pos_z / 100]}
         rotation={[0, THREE.MathUtils.degToRad(shelf.rot_y), 0]}
-        onClick={(e) => {
-          e.stopPropagation();
-          onSelectShelf();
-        }}
       >
         <HomeShelfMesh
           shelf={shelf}
           isSelected={isShelfSelected}
+          onSelectShelf={onSelectShelf}
           onTierTap={onTierTap}
         />
 
