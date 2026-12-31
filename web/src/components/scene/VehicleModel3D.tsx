@@ -434,61 +434,60 @@ function AquaNHP10Model({
     const visorR = makeRainVisor(1);
 
     // 4. NHP10 Late-Model Wraparound Crystal Headlights
-    // Wraps smoothly from front nose corner AROUND onto the side fender (s up to ~0.75!)
-    // Zero protruding spheres — 100% flush surface-conforming multi-layer crystal lens!
+    // Positioned at the REAL vertical height (y ≈ 0.49m..0.67m -> s ∈ [0.54, 0.82]),
+    // wrapping generously across BOTH the front nose corner AND the vertical side fender!
     const makeHeadlightBezel = (side: 1 | -1) =>
-      buildConformingPatch(18, 10, (u, v) => {
-        // u=0: front inner corner (-1.92), u=1: swept side-fender tail above front wheel (-1.38)
-        const z = -1.92 + u * 0.54;
-        const wrap = Math.sin(Math.pow(u, 0.72) * Math.PI);
-        // Sweeps from front-top (s~0.44) cleanly over the corner onto the side fender (s~0.70)!
-        const sTop = 0.38 + u * 0.24 - wrap * 0.03;
-        const sBot = 0.48 + u * 0.2 + wrap * 0.145;
+      buildConformingPatch(20, 14, (u, v) => {
+        // u=0: front inner corner (-1.93), u=1: swept side-fender tail above front wheel (-1.36)
+        const z = -1.93 + u * 0.57;
+        const wrap = Math.sin(Math.pow(u, 0.65) * Math.PI);
+        // Top edge sweeps smoothly up along hood-fender line; bottom edge drops down onto side face (s~0.83)
+        const sTop = 0.52 + u * 0.14 - wrap * 0.04;
+        const sBot = 0.72 + u * 0.04 + wrap * 0.125;
         const s = side * (sTop + v * (sBot - sTop));
-        return { z, s, offset: 0.013 + wrap * 0.004 };
+        return { z, s, offset: 0.018 };
       });
 
-    // Bright gleaming crystal-silver wraparound reflector (covers BOTH front & side fender!)
+    // Bright gleaming crystal-silver wraparound reflector (fills front + side face cleanly!)
     const makeHeadlightCrystal = (side: 1 | -1) =>
-      buildConformingPatch(18, 10, (u, v) => {
-        const z = -1.905 + u * 0.5;
-        const wrap = Math.sin(Math.pow(u, 0.72) * Math.PI);
-        const sTop = 0.395 + u * 0.24 - wrap * 0.022;
-        const sBot = 0.475 + u * 0.195 + wrap * 0.128;
+      buildConformingPatch(20, 14, (u, v) => {
+        const z = -1.915 + u * 0.53;
+        const wrap = Math.sin(Math.pow(u, 0.65) * Math.PI);
+        const sTop = 0.535 + u * 0.14 - wrap * 0.032;
+        const sBot = 0.71 + u * 0.04 + wrap * 0.112;
         const s = side * (sTop + v * (sBot - sTop));
-        return { z, s, offset: 0.016 + wrap * 0.004 };
+        return { z, s, offset: 0.022 };
       });
 
-    // Flush bright-white Bi-Beam LED inner projector patch (NO protruding frog-eye sphere!)
+    // Flush bright-white Bi-Beam LED inner projector disc nestled cleanly on front-corner face
     const makeHeadlightProjectorPatch = (side: 1 | -1) =>
-      buildConformingPatch(8, 8, (u, v) => {
-        // Compact elliptical bright lamp spot nestled cleanly on front-corner face
+      buildConformingPatch(12, 8, (u, v) => {
         const ang = u * Math.PI * 2;
         const r = v;
         const z = -1.78 + Math.cos(ang) * r * 0.085;
-        const s = side * (0.55 + Math.sin(ang) * r * 0.068);
-        return { z, s, offset: 0.021 };
+        const s = side * (0.71 + Math.sin(ang) * r * 0.068);
+        return { z, s, offset: 0.026 };
       });
 
-    // Subtle warm amber/chrome side-turn-signal / marker lens on the outer side-fender wing
+    // Subtle warm amber side-turn-signal lens cleanly embedded on the outer side-fender wing
     const makeHeadlightSideMarker = (side: 1 | -1) =>
-      buildConformingPatch(8, 5, (u, v) => {
-        const z = -1.64 + u * 0.18;
+      buildConformingPatch(10, 6, (u, v) => {
+        const z = -1.6 + u * 0.17;
         const taper = Math.sin(u * Math.PI);
-        const sCenter = 0.68 + u * 0.03;
-        const halfS = 0.01 + taper * 0.032;
+        const sCenter = 0.75 - u * 0.02;
+        const halfS = 0.008 + taper * 0.028;
         const s = side * (sCenter + (v * 2 - 1) * halfS);
-        return { z, s, offset: 0.0195 };
+        return { z, s, offset: 0.025 };
       });
 
     // Crisp bright white LED daylight signature tracing the lower wraparound contour
     const makeHeadlightDRL = (side: 1 | -1) =>
-      buildConformingPatch(18, 2, (u, v) => {
-        const z = -1.915 + u * 0.51;
-        const wrap = Math.sin(Math.pow(u, 0.72) * Math.PI);
-        const sLower = 0.48 + u * 0.195 + wrap * 0.132;
-        const s = side * (sLower + (v - 0.5) * 0.018);
-        return { z, s, offset: 0.0215 + wrap * 0.004 };
+      buildConformingPatch(20, 3, (u, v) => {
+        const z = -1.925 + u * 0.54;
+        const wrap = Math.sin(Math.pow(u, 0.65) * Math.PI);
+        const sLower = 0.715 + u * 0.04 + wrap * 0.118;
+        const s = side * (sLower + (v - 0.5) * 0.016);
+        return { z, s, offset: 0.027 };
       });
 
     const headBezelL = makeHeadlightBezel(-1);
@@ -549,15 +548,15 @@ function AquaNHP10Model({
     const frontGrille = buildFrontNosePatch(0.23, 0.45, 0.46, 0.34, 0.014);
     const chromeLip = buildFrontNosePatch(0.195, 0.236, 0.44, 0.46, 0.019);
 
-    // 6. Sleek, Subtle Corner Fog-Lamp Garnishes (slender charcoal accent, not blobby!)
+    // 6. Sleek Corner Fog-Lamp Garnishes tucked cleanly BELOW the headlight (s ∈ [0.88, 0.96])
     const makeFogGarnish = (side: 1 | -1) =>
-      buildConformingPatch(8, 4, (u, v) => {
-        const z = -1.87 + u * 0.16;
+      buildConformingPatch(10, 6, (u, v) => {
+        const z = -1.89 + u * 0.17;
         const flare = Math.sin(Math.pow(u, 0.72) * Math.PI);
-        const sCenter = 0.845 - u * 0.04;
-        const halfS = 0.008 + flare * 0.028;
+        const sCenter = 0.92 - u * 0.025;
+        const halfS = 0.008 + flare * 0.032;
         const s = side * (sCenter + (v * 2 - 1) * halfS);
-        return { z, s, offset: 0.014 };
+        return { z, s, offset: 0.016 };
       });
     const fogL = makeFogGarnish(-1);
     const fogR = makeFogGarnish(1);
@@ -743,6 +742,8 @@ function AquaNHP10Model({
             color="#222d3d"
             roughness={0.28}
             metalness={0.22}
+            polygonOffset
+            polygonOffsetFactor={-1}
             side={THREE.DoubleSide}
           />
         </mesh>
@@ -757,11 +758,13 @@ function AquaNHP10Model({
             metalness={0.25}
             roughness={0.1}
             clearcoat={1.0}
+            polygonOffset
+            polygonOffsetFactor={-2}
             side={THREE.DoubleSide}
           />
         </mesh>
       ))}
-      {/* Flush bright white Bi-Beam LED projector lens (100% flat inside housing!) */}
+      {/* Flush bright white Bi-Beam LED projector lens */}
       {[geometries.headProjL, geometries.headProjR].map((geo, idx) => (
         <mesh key={`hp-${idx}`} geometry={geo}>
           <meshStandardMaterial
@@ -769,6 +772,8 @@ function AquaNHP10Model({
             emissive={lightsOn ? '#fff7dc' : '#edf6ff'}
             emissiveIntensity={isNight ? 2.6 : isEvening ? 1.35 : 0.65}
             roughness={0.08}
+            polygonOffset
+            polygonOffsetFactor={-3}
             side={THREE.DoubleSide}
           />
         </mesh>
@@ -781,6 +786,8 @@ function AquaNHP10Model({
             emissive={lightsOn ? '#f59e0b' : '#b47820'}
             emissiveIntensity={isNight ? 0.85 : 0.18}
             roughness={0.18}
+            polygonOffset
+            polygonOffsetFactor={-3}
             side={THREE.DoubleSide}
           />
         </mesh>
@@ -792,6 +799,8 @@ function AquaNHP10Model({
             color="#ffffff"
             emissive="#f0f8ff"
             emissiveIntensity={isNight ? 2.4 : isEvening ? 1.3 : 0.72}
+            polygonOffset
+            polygonOffsetFactor={-4}
             side={THREE.DoubleSide}
           />
         </mesh>
