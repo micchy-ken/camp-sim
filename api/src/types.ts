@@ -66,6 +66,20 @@ export const placementInputSchema = z.object({
   config: z.record(z.unknown()).optional().default({}),
 });
 
+export const siteCarSchema = z
+  .object({
+    enabled: z.boolean().default(false),
+    vehicle_id: z.string().uuid().nullable().optional().default(null),
+    pos_x: z.number().default(-280),
+    pos_z: z.number().default(-120),
+    rot_y: z.number().default(0),
+    color: z.string().optional(),
+    hatch_open: z.boolean().optional().default(false),
+  })
+  .partial()
+  .optional()
+  .default({});
+
 export const presetSaveSchema = z.object({
   id: z.string().uuid().optional(),
   name: z.string().min(1, 'プリセット名は必須です'),
@@ -79,6 +93,7 @@ export const presetSaveSchema = z.object({
   weather: z.enum(WEATHERS).default('sunny'),
   time_of_day: z.enum(TIMES_OF_DAY).default('day'),
   snow_depth_cm: z.number().int().min(0).max(40).default(0),
+  site_car: siteCarSchema,
   placements: z.array(placementInputSchema).optional(),
 });
 

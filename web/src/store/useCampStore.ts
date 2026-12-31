@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { getVehicleExtendedSpec } from '../utils/vehicleSpecs';
 import { api, ApiError, setStoredApiKey } from '../api/client';
 import {
   buildHomeSpaceBoxes,
@@ -26,9 +27,11 @@ import {
   type HomeShelf,
   type HomeShelfInput,
   type LoadoutPresetSummary,
+  type LoadingZone,
   type NestingViewMode,
   type Placement,
   type SimMode,
+  type SiteCarConfig,
   type Vehicle,
   type VehicleInput,
   type ViewMode,
@@ -72,6 +75,7 @@ interface CampState {
   showGhostStatus: boolean;
 
   selectedPlacementId: string | null;
+  siteCarSelected: boolean;
   selectedHomeItemId: string | null;
   selectedHomeShelfId: string | null;
   popupTarget:
@@ -114,6 +118,8 @@ interface CampState {
   toggleXrayContainers: () => void;
   toggleShowGhostStatus: () => void;
   selectPlacement: (id: string | null) => void;
+  selectSiteCar: (selected: boolean) => void;
+  updateSiteCar: (patch: Partial<SiteCarConfig>) => void;
   selectHomeItem: (id: string | null) => void;
   selectHomeShelf: (id: string | null) => void;
   openPopup: (
@@ -176,6 +182,7 @@ interface CampState {
     placementId: string,
     containerPlacementId?: string | null
   ) => void;
+  movePlacementToLoadingZone: (placementId: string, zone: LoadingZone) => void;
   addPlacementToOtherMode: (placementId: string) => void;
 
   // Home Storage 3D Shelves & Items
@@ -283,6 +290,7 @@ export const useCampStore = create<CampState>((set, get) => ({
   showGhostStatus: true,
 
   selectedPlacementId: null,
+  siteCarSelected: false,
   selectedHomeItemId: null,
   selectedHomeShelfId: null,
   popupTarget: null,
@@ -405,6 +413,7 @@ export const useCampStore = create<CampState>((set, get) => ({
         weather: activePreset.weather,
         time_of_day: activePreset.time_of_day,
         snow_depth_cm: activePreset.snow_depth_cm ?? 0,
+        site_car: activePreset.site_car ?? {},
         placements,
       });
       const presets = await api.listPresets();
@@ -444,6 +453,14 @@ export const useCampStore = create<CampState>((set, get) => ({
         weather: 'sunny',
         time_of_day: 'day',
         snow_depth_cm: 0,
+        site_car: {
+          enabled: true,
+          vehicle_id: chosenVehicle?.id ?? null,
+          pos_x: -290,
+          pos_z: -110,
+          rot_y: 0,
+          hatch_open: false,
+        },
         placements: [],
       });
       const presets = await api.listPresets();
@@ -567,6 +584,7 @@ export const useCampStore = create<CampState>((set, get) => ({
       mode,
       viewMode: mode,
       selectedPlacementId: null,
+      siteCarSelected: false,
       modalContainerId: null,
     }),
 
@@ -576,6 +594,7 @@ export const useCampStore = create<CampState>((set, get) => ({
       mode:
         viewMode === 'loading' || viewMode === 'setup' ? viewMode : s.mode,
       selectedPlacementId: null,
+      siteCarSelected: false,
       popupTarget: null,
       tapPlaceTarget: null,
       modalContainerId: null,
@@ -596,8 +615,43 @@ export const useCampStore = create<CampState>((set, get) => ({
   selectPlacement: (selectedPlacementId) =>
     set((s) => ({
       selectedPlacementId,
+      siteCarSelected: selectedPlacementId ? false : s.siteCarSelected,
       popupTarget: selectedPlacementId ? s.popupTarget : null,
     })),
+  selectSiteCar: (siteCarSelected) =>
+    set({
+      siteCarSelected,
+      selectedPlacementId: siteCarSelected ? null : undefined,
+      popupTarget: null,
+    }),
+  updateSiteCar: (patch) =>
+    set((s) => {
+      if (!s.activePreset) return s;
+      const prev = s.activePreset.site_car ?? {};
+      const fallbackVehicleId =
+        prev.vehicle_id ??
+        s.activePreset.vehicle_id ??
+        s.vehicles[0]?.id ??
+        null;
+      const next: SiteCarConfig = {
+        enabled: prev.enabled ?? false,
+        vehicle_id: fallbackVehicleId,
+        pos_x: prev.pos_x ?? -290,
+        pos_z: prev.pos_z ?? -110,
+        rot_y: prev.rot_y ?? 0,
+        color: prev.color,
+        hatch_open: prev.hatch_open ?? false,
+        ...patch,
+      };
+      return {
+        activePreset: {
+          ...s.activePreset,
+          site_car: next,
+        },
+        siteCarSelected: next.enabled ? s.siteCarSelected : false,
+        isDirty: true,
+      };
+    }),
   selectHomeItem: (selectedHomeItemId) =>
     set((s) => ({
       selectedHomeItemId,
@@ -981,6 +1035,56 @@ export const useCampStore = create<CampState>((set, get) => ({
         ? `「${pl.label || gear.name}」を車載「${containerPl.label}」へ収納しました`
         : `「${pl.label || gear.name}」を車載へ収納しました`
     );
+  },
+
+  movePlacementToLoadingZone: (placementId, zone) => {
+    const { placements, activePreset, vehicles, gearCatalog } = get();
+    const pl = placements.find((p) => p.id === placementId && p.mode === 'loading');
+    if (!pl || !activePreset) return;
+    const gear = gearCatalog.find((g) => g.id === pl.gear_id);
+    const vehicle = activePreset.vehicle_id
+      ? vehicles.find((v) => v.id === activePreset.vehicle_id)
+      : undefined;
+    const spec = getVehicleExtendedSpec(
+      vehicle,
+      activePreset.cargo_w_cm,
+      activePreset.cargo_h_cm
+    );
+
+    const cargoW = activePreset.cargo_w_cm;
+    const cargoD = activePreset.cargo_d_cm;
+    const sameZoneCount = placements.filter(
+      (p) => p.mode === 'loading' && p.id !== pl.id && !p.parent_placement_id
+    ).length;
+    const stagger = ((sameZoneCount % 4) - 1.5) * 28;
+
+    let targetX = 0;
+    let targetZ = 0;
+    let zoneName = '荷室';
+
+    if (zone === 'trunk') {
+      targetX = Math.round(Math.max(-cargoW / 2 + 20, Math.min(cargoW / 2 - 20, stagger * 0.6)));
+      targetZ = 0;
+      zoneName = '荷室（ラゲッジ）';
+    } else if (zone === 'rear_seat') {
+      targetX = Math.round(
+        Math.max(-spec.rearSeatW / 2 + 20, Math.min(spec.rearSeatW / 2 - 20, stagger * 0.7))
+      );
+      targetZ = Math.round(-cargoD / 2 - spec.rearSeatD / 2);
+      zoneName = '後部座席';
+    } else {
+      // Outside staging area right beside/behind the car
+      targetX = Math.round(cargoW / 2 + 65 + (sameZoneCount % 2) * 35);
+      targetZ = Math.round(((sameZoneCount % 4) - 1.5) * 48);
+      zoneName = '車外（検討エリア）';
+    }
+
+    // Detach from any container if moving to a different zone directly
+    if (pl.parent_placement_id) {
+      get().reparentPlacement(pl.id, null);
+    }
+    get().updatePlacement(pl.id, { pos_x: targetX, pos_y: 0, pos_z: targetZ });
+    get().showToast(`「${pl.label || gear?.name || 'ギア'}」を${zoneName}へ移動しました`);
   },
 
   addPlacementToOtherMode: (placementId) => {

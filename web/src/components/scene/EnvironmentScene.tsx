@@ -16,6 +16,9 @@ interface EnvironmentSceneProps {
   cargoW: number;
   cargoD: number;
   cargoH: number;
+  rearSeatW?: number;
+  rearSeatD?: number;
+  rearSeatH?: number;
   siteType: SiteType;
   locationType: LocationType;
   weather: WeatherType;
@@ -1169,6 +1172,9 @@ export function EnvironmentScene({
   cargoW,
   cargoD,
   cargoH,
+  rearSeatW = 126,
+  rearSeatD = 78,
+  rearSeatH = 92,
   siteType,
   locationType,
   weather,
@@ -1201,75 +1207,185 @@ export function EnvironmentScene({
     const w = cargoW / 100;
     const d = cargoD / 100;
     const h = cargoH / 100;
+    const rw = rearSeatW / 100;
+    const rd = rearSeatD / 100;
+    const rh = rearSeatH / 100;
+    const rearCenterZ = -d / 2 - rd / 2;
 
     return (
       <>
         <color attach="background" args={['#141923']} />
 
         <group>
-          <ambientLight intensity={0.75} />
+          <ambientLight intensity={0.78} />
           <directionalLight
-            position={[3, 6, 4]}
-            intensity={1.5}
+            position={[3.5, 6.5, 4.5]}
+            intensity={1.55}
             castShadow
-            shadow-mapSize={[1024, 1024]}
+            shadow-mapSize={[2048, 2048]}
+            shadow-camera-left={-3.5}
+            shadow-camera-right={3.5}
+            shadow-camera-top={3.5}
+            shadow-camera-bottom={-3.5}
           />
-          <directionalLight position={[-3, 3, -3]} intensity={0.45} />
+          <directionalLight position={[-3, 3, -3]} intensity={0.48} />
 
-          <mesh position={[0, -0.015, 0]} receiveShadow>
-            <boxGeometry args={[w, 0.03, d]} />
-            <meshStandardMaterial color="#272d38" roughness={0.92} />
+          {/* ==========================================================
+              Zone 3: Outside Car Staging Ground (4.6m × 4.6m)
+             ========================================================== */}
+          <mesh position={[0, -0.024, 0]} receiveShadow>
+            <boxGeometry args={[4.6, 0.02, 4.6]} />
+            <meshStandardMaterial color="#1a202b" roughness={0.95} />
+          </mesh>
+          <Grid
+            position={[0, -0.012, 0]}
+            args={[4.6, 4.6]}
+            cellSize={0.25}
+            cellThickness={0.4}
+            cellColor="#252f3f"
+            sectionSize={1.0}
+            sectionThickness={0.8}
+            sectionColor="#334155"
+            fadeDistance={10}
+          />
+          {/* Subtle staging area border frame (車外検討エリア) */}
+          <mesh position={[0, -0.01, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[2.18, 2.22, 4]} />
+            <meshBasicMaterial color="#475569" transparent opacity={0.25} />
           </mesh>
 
-          <mesh position={[0, 0.01, d / 2 + 0.04]}>
-            <boxGeometry args={[w * 0.9, 0.02, 0.06]} />
-            <meshStandardMaterial color="#38bdf8" roughness={0.5} />
+          {/* ==========================================================
+              Zone 1: Trunk / Luggage Cargo Bay (ラゲッジ荷室)
+             ========================================================== */}
+          <mesh position={[0, -0.008, 0]} receiveShadow>
+            <boxGeometry args={[w, 0.02, d]} />
+            <meshStandardMaterial color="#273140" roughness={0.9} />
           </mesh>
 
+          {/* Rear tailgate bumper threshold bar (+Z = Rear opening) */}
+          <mesh position={[0, 0.012, d / 2 + 0.035]}>
+            <boxGeometry args={[w * 0.96, 0.024, 0.06]} />
+            <meshStandardMaterial color="#38bdf8" roughness={0.45} />
+          </mesh>
+
+          {/* Trunk wireframe bounds */}
           <mesh position={[0, h / 2, 0]}>
             <boxGeometry args={[w, h, d]} />
             <meshBasicMaterial
-              color="#4b6484"
+              color="#38bdf8"
               wireframe
               transparent
               opacity={0.45}
             />
           </mesh>
 
-          <mesh position={[0, h / 2, -d / 2]}>
-            <planeGeometry args={[w, h]} />
-            <meshStandardMaterial
-              color="#202a38"
-              transparent
-              opacity={0.35}
-              side={THREE.DoubleSide}
-            />
-          </mesh>
+          {/* Trunk side walls */}
           {[-w / 2, w / 2].map((x, idx) => (
             <mesh
-              key={idx}
+              key={`trunk-wall-${idx}`}
               position={[x, h / 2, 0]}
               rotation={[0, Math.PI / 2, 0]}
             >
               <planeGeometry args={[d, h]} />
               <meshStandardMaterial
-                color="#202a38"
+                color="#1f2d3f"
                 transparent
-                opacity={0.18}
+                opacity={0.16}
                 side={THREE.DoubleSide}
               />
             </mesh>
           ))}
 
           <Grid
-            position={[0, 0.002, 0]}
+            position={[0, 0.004, 0]}
             args={[w, d]}
             cellSize={0.1}
             cellThickness={0.5}
-            cellColor="#3b4759"
+            cellColor="#3b4d63"
             sectionSize={0.5}
             sectionThickness={1}
-            sectionColor="#5c7290"
+            sectionColor="#60a5fa"
+            fadeDistance={8}
+          />
+
+          {/* ==========================================================
+              Zone 2: Rear Seat Cargo Area (後部座席エリア)
+             ========================================================== */}
+          <mesh position={[0, -0.008, rearCenterZ]} receiveShadow>
+            <boxGeometry args={[rw, 0.02, rd]} />
+            <meshStandardMaterial color="#312b26" roughness={0.92} />
+          </mesh>
+
+          {/* Divider strip between Trunk and Rear Seat */}
+          <mesh position={[0, 0.01, -d / 2]}>
+            <boxGeometry args={[Math.max(w, rw), 0.02, 0.03]} />
+            <meshStandardMaterial color="#f59e0b" roughness={0.5} />
+          </mesh>
+
+          {/* Rear Seat wireframe bounds */}
+          <mesh position={[0, rh / 2, rearCenterZ]}>
+            <boxGeometry args={[rw, rh, rd]} />
+            <meshBasicMaterial
+              color="#f59e0b"
+              wireframe
+              transparent
+              opacity={0.38}
+            />
+          </mesh>
+
+          {/* Rear Seat subtle side walls */}
+          {[-rw / 2, rw / 2].map((x, idx) => (
+            <mesh
+              key={`rear-wall-${idx}`}
+              position={[x, rh / 2, rearCenterZ]}
+              rotation={[0, Math.PI / 2, 0]}
+            >
+              <planeGeometry args={[rd, rh]} />
+              <meshStandardMaterial
+                color="#3b2f22"
+                transparent
+                opacity={0.14}
+                side={THREE.DoubleSide}
+              />
+            </mesh>
+          ))}
+
+          {/* Ghosted Front Seat Backrests ahead of Rear Seat (-Z = Front of Car) */}
+          {[-rw * 0.26, rw * 0.26].map((sx, idx) => (
+            <group
+              key={`front-seat-${idx}`}
+              position={[sx, 0, -d / 2 - rd - 0.14]}
+            >
+              <mesh position={[0, 0.36, 0]}>
+                <boxGeometry args={[0.44, 0.62, 0.12]} />
+                <meshStandardMaterial
+                  color="#334155"
+                  transparent
+                  opacity={0.35}
+                  roughness={0.85}
+                />
+              </mesh>
+              <mesh position={[0, 0.78, 0.01]}>
+                <boxGeometry args={[0.22, 0.18, 0.1]} />
+                <meshStandardMaterial
+                  color="#475569"
+                  transparent
+                  opacity={0.38}
+                  roughness={0.8}
+                />
+              </mesh>
+            </group>
+          ))}
+
+          <Grid
+            position={[0, 0.004, rearCenterZ]}
+            args={[rw, rd]}
+            cellSize={0.1}
+            cellThickness={0.45}
+            cellColor="#5c4b32"
+            sectionSize={0.5}
+            sectionThickness={0.9}
+            sectionColor="#f59e0b"
             fadeDistance={8}
           />
         </group>

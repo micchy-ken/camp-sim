@@ -17,12 +17,14 @@ import {
   RotateCw,
   X,
   Truck,
+  Car,
 } from 'lucide-react';
 import { useCampStore } from '../../store/useCampStore';
 import {
   COLOR_PALETTE,
   SHANTY_PATTERNS,
   isGroundLockedInSetup,
+  type LoadingZone,
   type LocationType,
   type ShantyConfig,
   type ShantyPatternId,
@@ -30,6 +32,11 @@ import {
   type TimeOfDay,
   type WeatherType,
 } from '../../types';
+import {
+  VEHICLE_COLOR_PRESETS,
+  classifyLoadingZone,
+  getVehicleExtendedSpec,
+} from '../../utils/vehicleSpecs';
 
 export function RightInspector() {
   const {
@@ -39,12 +46,16 @@ export function RightInspector() {
     placements,
     gearCatalog,
     selectedPlacementId,
+    siteCarSelected,
     gizmoMode,
     mobileDrawer,
     setMobileDrawer,
     setGizmoMode,
     setVehicleModalOpen,
     assignVehicleToActivePreset,
+    selectSiteCar,
+    updateSiteCar,
+    movePlacementToLoadingZone,
     updateActivePresetMeta,
     updatePlacement,
     rotatePlacementBy,
@@ -65,6 +76,54 @@ export function RightInspector() {
   const selected = modePlacements.find((p) => p.id === selectedPlacementId);
   const selectedGear = selected ? gearById.get(selected.gear_id) : undefined;
   const isSelectedGroundLocked = isGroundLockedInSetup(selectedGear, mode);
+
+  const activeVehicle = activePreset?.vehicle_id
+    ? vehicles.find((v) => v.id === activePreset.vehicle_id)
+    : undefined;
+  const loadingVehicleSpec = useMemo(
+    () =>
+      getVehicleExtendedSpec(
+        activeVehicle,
+        activePreset?.cargo_w_cm ?? 120,
+        activePreset?.cargo_h_cm ?? 85
+      ),
+    [activeVehicle, activePreset?.cargo_w_cm, activePreset?.cargo_h_cm]
+  );
+
+  const loadingZoneSummary = useMemo(() => {
+    const counts = { trunk: 0, rear_seat: 0, outside: 0 };
+    if (mode !== 'loading' || !activePreset) return counts;
+    for (const p of modePlacements) {
+      if (p.parent_placement_id) continue;
+      const z = classifyLoadingZone(
+        p.pos_x,
+        p.pos_z,
+        activePreset.cargo_w_cm,
+        activePreset.cargo_d_cm,
+        loadingVehicleSpec.rearSeatW,
+        loadingVehicleSpec.rearSeatD
+      );
+      counts[z] += 1;
+    }
+    return counts;
+  }, [mode, activePreset, modePlacements, loadingVehicleSpec]);
+
+  const rawSiteCar = activePreset?.site_car;
+  const siteCarEnabled = rawSiteCar?.enabled ?? false;
+  const siteCarVehicleId =
+    rawSiteCar?.vehicle_id ?? activePreset?.vehicle_id ?? vehicles[0]?.id ?? null;
+  const siteCarVehicle = siteCarVehicleId
+    ? vehicles.find((v) => v.id === siteCarVehicleId)
+    : activeVehicle;
+  const siteCarSpec = useMemo(
+    () =>
+      getVehicleExtendedSpec(
+        siteCarVehicle,
+        activePreset?.cargo_w_cm ?? 120,
+        activePreset?.cargo_h_cm ?? 85
+      ),
+    [siteCarVehicle, activePreset?.cargo_w_cm, activePreset?.cargo_h_cm]
+  );
 
   // Potential parents (containers / pouches / Shanty R in setup mode)
   const parentCandidates = useMemo(() => {
@@ -200,11 +259,146 @@ export function RightInspector() {
                 />
               </label>
             </div>
+
+            {/* 3-Zone Summary: Trunk / Rear Seat / Outside */}
+            <div className="loading-zone-summary">
+              <div className="lz-cell lz-trunk">
+                <span>荷室</span>
+                <strong>{loadingZoneSummary.trunk}</strong>
+              </div>
+              <div className="lz-cell lz-rear">
+                <span>後部座席</span>
+                <strong>{loadingZoneSummary.rear_seat}</strong>
+              </div>
+              <div
+                className={`lz-cell lz-outside ${
+                  loadingZoneSummary.outside > 0 ? 'has-overflow' : ''
+                }`}
+              >
+                <span>車外(検討)</span>
+                <strong>{loadingZoneSummary.outside}</strong>
+              </div>
+            </div>
+            <p className="helper-note" style={{ margin: 0 }}>
+              後部座席 ({loadingVehicleSpec.rearSeatW}×{loadingVehicleSpec.rearSeatD}×
+              {loadingVehicleSpec.rearSeatH}cm) や車外エリアへドラッグして積載を検討できます。
+            </p>
           </div>
         )}
 
         {activePreset && mode === 'setup' && (
           <div className="env-controls">
+            {/* Campsite Car Placement Card (10m×10m) */}
+            <div className="site-car-box">
+              <div className="section-title-row" style={{ marginBottom: 6 }}>
+                <span className="field-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <Car size={13} /> サイトに車を配置 (10m×10m)
+                </span>
+                <button
+                  className={`btn btn-xs ${siteCarEnabled ? 'btn-active' : 'btn-primary'}`}
+                  onClick={() => {
+                    const nextEnabled = !siteCarEnabled;
+                    updateSiteCar({
+                      enabled: nextEnabled,
+                      vehicle_id: siteCarVehicleId,
+                    });
+                    if (nextEnabled) selectSiteCar(true);
+                  }}
+                >
+                  {siteCarEnabled ? '配置中 ON' : '配置する'}
+                </button>
+              </div>
+
+              <div className="chip-grid">
+                {vehicles.map((v) => {
+                  const vSpec = getVehicleExtendedSpec(v);
+                  const isActiveCar = siteCarEnabled && siteCarVehicleId === v.id;
+                  return (
+                    <button
+                      key={v.id}
+                      className={`chip ${isActiveCar ? 'active' : ''}`}
+                      onClick={() => {
+                        updateSiteCar({
+                          enabled: true,
+                          vehicle_id: v.id,
+                          color: vSpec.defaultColor,
+                        });
+                        selectSiteCar(true);
+                      }}
+                    >
+                      <Car size={12} />
+                      {v.name}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {siteCarEnabled && (
+                <div className="site-car-controls">
+                  <div className="site-car-meta">
+                    <span>
+                      {siteCarSpec.displayName}: {Math.round(siteCarSpec.lengthCm)}×
+                      {Math.round(siteCarSpec.widthCm)}×{Math.round(siteCarSpec.heightCm)}cm
+                    </span>
+                    <button
+                      className={`btn btn-xs ${siteCarSelected ? 'btn-active' : ''}`}
+                      onClick={() => selectSiteCar(!siteCarSelected)}
+                    >
+                      {siteCarSelected ? '選択中' : '選択'}
+                    </button>
+                  </div>
+
+                  <div className="form-grid-3" style={{ marginTop: 6 }}>
+                    <button
+                      className="btn btn-xs"
+                      onClick={() =>
+                        updateSiteCar({
+                          rot_y: Math.round(((rawSiteCar?.rot_y ?? 0) - 45 + 540) % 360 - 180),
+                        })
+                      }
+                    >
+                      -45°
+                    </button>
+                    <button
+                      className="btn btn-xs"
+                      onClick={() =>
+                        updateSiteCar({
+                          rot_y: Math.round(((rawSiteCar?.rot_y ?? 0) + 45 + 540) % 360 - 180),
+                        })
+                      }
+                    >
+                      +45°
+                    </button>
+                    <button
+                      className={`btn btn-xs ${rawSiteCar?.hatch_open ? 'btn-amber' : ''}`}
+                      onClick={() =>
+                        updateSiteCar({ hatch_open: !(rawSiteCar?.hatch_open ?? false) })
+                      }
+                    >
+                      ゲート:{rawSiteCar?.hatch_open ? '開' : '閉'}
+                    </button>
+                  </div>
+
+                  <div className="swatch-grid" style={{ marginTop: 6 }}>
+                    {VEHICLE_COLOR_PRESETS.map((c) => (
+                      <button
+                        key={c.hex}
+                        type="button"
+                        className={`swatch ${
+                          (rawSiteCar?.color || siteCarSpec.defaultColor) === c.hex
+                            ? 'active'
+                            : ''
+                        }`}
+                        style={{ backgroundColor: c.hex }}
+                        title={c.name}
+                        onClick={() => updateSiteCar({ color: c.hex })}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div className="field">
               <span className="field-label">ロケーション（景色）</span>
               <div className="chip-grid chip-grid-3">
@@ -409,6 +603,29 @@ export function RightInspector() {
                 }
               />
             </label>
+
+            {mode === 'loading' && (
+              <div className="field">
+                <span className="field-label">積載エリア移動</span>
+                <div className="chip-grid chip-grid-3">
+                  {(
+                    [
+                      ['trunk', '荷室へ'],
+                      ['rear_seat', '後部座席へ'],
+                      ['outside', '車外へ'],
+                    ] as [LoadingZone, string][]
+                  ).map(([z, label]) => (
+                    <button
+                      key={z}
+                      className="chip"
+                      onClick={() => movePlacementToLoadingZone(selected.id, z)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Parent / Nesting Selector */}
             <div className="field">

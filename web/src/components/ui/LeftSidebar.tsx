@@ -10,9 +10,15 @@ import {
   Trash2,
   Box,
   X,
+  Car,
 } from 'lucide-react';
 import { useCampStore } from '../../store/useCampStore';
 import type { GearItem, Placement } from '../../types';
+import {
+  LOADING_ZONE_LABELS,
+  classifyLoadingZone,
+  getVehicleExtendedSpec,
+} from '../../utils/vehicleSpecs';
 
 export function LeftSidebar() {
   const [tab, setTab] = useState<'placements' | 'catalog'>('placements');
@@ -20,19 +26,37 @@ export function LeftSidebar() {
 
   const {
     mode,
+    activePreset,
+    vehicles,
     placements,
     gearCatalog,
     selectedPlacementId,
+    siteCarSelected,
     nestingViewMode,
     mobileDrawer,
     setMobileDrawer,
     setNestingViewMode,
     selectPlacement,
+    selectSiteCar,
+    updateSiteCar,
     openContainerModal,
     addPlacement,
     deletePlacement,
     setEditingGear,
   } = useCampStore();
+
+  const activeVehicle = activePreset?.vehicle_id
+    ? vehicles.find((v) => v.id === activePreset.vehicle_id)
+    : undefined;
+  const loadingVehicleSpec = useMemo(
+    () =>
+      getVehicleExtendedSpec(
+        activeVehicle,
+        activePreset?.cargo_w_cm ?? 120,
+        activePreset?.cargo_h_cm ?? 85
+      ),
+    [activeVehicle, activePreset?.cargo_w_cm, activePreset?.cargo_h_cm]
+  );
 
   const gearById = useMemo(
     () => new Map(gearCatalog.map((g) => [g.id, g])),
@@ -96,6 +120,17 @@ export function LeftSidebar() {
     const isExpanded = expanded[pl.id] ?? true;
     const isSelected = selectedPlacementId === pl.id;
     const canHold = isContainerGear(gear);
+    const loadingZone =
+      mode === 'loading' && depth === 0 && activePreset
+        ? classifyLoadingZone(
+            pl.pos_x,
+            pl.pos_z,
+            activePreset.cargo_w_cm,
+            activePreset.cargo_d_cm,
+            loadingVehicleSpec.rearSeatW,
+            loadingVehicleSpec.rearSeatD
+          )
+        : null;
 
     return (
       <div key={pl.id}>
@@ -123,6 +158,11 @@ export function LeftSidebar() {
           <div className="list-row-text">
             <div className="list-row-title">{pl.label || gear?.name || '不明なギア'}</div>
             <div className="list-row-sub">
+              {loadingZone && (
+                <span className={`zone-badge zone-${loadingZone}`} style={{ marginRight: 5 }}>
+                  {LOADING_ZONE_LABELS[loadingZone]}
+                </span>
+              )}
               {canHold ? `収納可 (${kids.length})` : gear?.category}
             </div>
           </div>
@@ -173,6 +213,37 @@ export function LeftSidebar() {
 
       {tab === 'placements' ? (
         <div className="panel-body">
+          {/* Quick Campsite Car Placement Shortcut in Setup Mode */}
+          {mode === 'setup' && activePreset && (
+            <div className="subtoolbar" style={{ justifyContent: 'space-between' }}>
+              <button
+                className={`btn btn-xs btn-full ${
+                  activePreset.site_car?.enabled
+                    ? siteCarSelected
+                      ? 'btn-active'
+                      : ''
+                    : 'btn-primary'
+                }`}
+                onClick={() => {
+                  if (!activePreset.site_car?.enabled) {
+                    updateSiteCar({
+                      enabled: true,
+                      vehicle_id:
+                        activePreset.vehicle_id ?? vehicles[0]?.id ?? null,
+                    });
+                  }
+                  selectSiteCar(true);
+                  setMobileDrawer('none');
+                }}
+              >
+                <Car size={13} />
+                {activePreset.site_car?.enabled
+                  ? 'サイト上の車を選択（アクア / シエンタ）'
+                  : '10m×10m サイトに車を配置'}
+              </button>
+            </div>
+          )}
+
           {/* Tree vs Modal Switcher (Spec 1) */}
           <div className="subtoolbar">
             <span className="subtoolbar-label">入れ子UI:</span>

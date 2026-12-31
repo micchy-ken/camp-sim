@@ -146,8 +146,8 @@ transferRouter.post('/import', async (req, res, next) => {
           `INSERT INTO loadout_presets (
             id, name, description, vehicle_id,
             cargo_w_cm, cargo_d_cm, cargo_h_cm,
-            site_type, location_type, weather, time_of_day, snow_depth_cm
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+            site_type, location_type, weather, time_of_day, snow_depth_cm, site_car
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
           ON CONFLICT (id) DO UPDATE SET
             name = EXCLUDED.name,
             description = EXCLUDED.description,
@@ -159,7 +159,8 @@ transferRouter.post('/import', async (req, res, next) => {
             location_type = EXCLUDED.location_type,
             weather = EXCLUDED.weather,
             time_of_day = EXCLUDED.time_of_day,
-            snow_depth_cm = EXCLUDED.snow_depth_cm`,
+            snow_depth_cm = EXCLUDED.snow_depth_cm,
+            site_car = EXCLUDED.site_car`,
           [
             p.id,
             p.name,
@@ -173,6 +174,7 @@ transferRouter.post('/import', async (req, res, next) => {
             p.weather,
             p.time_of_day,
             p.snow_depth_cm,
+            JSON.stringify(p.site_car ?? {}),
           ]
         );
       }

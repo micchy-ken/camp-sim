@@ -48,6 +48,7 @@ export function GearActionPopup() {
     deletePlacement,
     storePlacementToWarehouse,
     addPlacementToOtherMode,
+    movePlacementToLoadingZone,
     updateHomeItem,
     deleteHomeItem,
     toggleHomeItemCarryOut,
@@ -418,17 +419,39 @@ export function GearActionPopup() {
 
         {/* Deploy to Camp (1-click toggle when in Car) */}
         {pl.mode === 'loading' ? (
-          <button
-            className={`btn btn-full ${
-              deployedLoadingMap.has(pl.id) ? 'btn-amber' : 'btn-primary'
-            }`}
-            onClick={() => toggleLoadingPlacementDeployToCamp(pl.id)}
-          >
-            <Tent size={14} />
-            {deployedLoadingMap.has(pl.id)
-              ? 'キャンプ場から車へ片付ける（実体化）'
-              : 'キャンプ場へワンクリック展開（半透明化）'}
-          </button>
+          <>
+            <div className="gear-popup-btn-row-3">
+              <button
+                className="btn btn-xs"
+                onClick={() => movePlacementToLoadingZone(pl.id, 'trunk')}
+              >
+                荷室へ
+              </button>
+              <button
+                className="btn btn-xs"
+                onClick={() => movePlacementToLoadingZone(pl.id, 'rear_seat')}
+              >
+                後部座席へ
+              </button>
+              <button
+                className="btn btn-xs btn-amber"
+                onClick={() => movePlacementToLoadingZone(pl.id, 'outside')}
+              >
+                車外へ出す
+              </button>
+            </div>
+            <button
+              className={`btn btn-full ${
+                deployedLoadingMap.has(pl.id) ? 'btn-amber' : 'btn-primary'
+              }`}
+              onClick={() => toggleLoadingPlacementDeployToCamp(pl.id)}
+            >
+              <Tent size={14} />
+              {deployedLoadingMap.has(pl.id)
+                ? 'キャンプ場から車へ片付ける（実体化）'
+                : 'キャンプ場へワンクリック展開（半透明化）'}
+            </button>
+          </>
         ) : (
           <button
             className="btn btn-xs btn-full"

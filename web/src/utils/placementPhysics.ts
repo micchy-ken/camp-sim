@@ -242,6 +242,8 @@ export interface SpaceBounds {
   maxZ: number;
   floorY: number;
   ceilingY: number;
+  /** Optional zone-dependent ceiling height (e.g. trunk vs rear seat vs outside) */
+  getCeilingY?: (x: number, z: number) => number;
 }
 
 const GAP_CM = 1; // 1cm gap between adjacent items to avoid Z-fighting
@@ -506,8 +508,11 @@ function tryPlaceAt(
     );
   }
 
-  // Must fit under ceiling (e.g. car roof or next shelf tier!)
-  if (targetY + maxRiderTopOffset > bounds.ceilingY + 0.5) {
+  // Must fit under ceiling (e.g. car roof, rear seat ceiling, or next shelf tier!)
+  const effCeiling = bounds.getCeilingY
+    ? bounds.getCeilingY(cx, cz)
+    : bounds.ceilingY;
+  if (targetY + maxRiderTopOffset > effCeiling + 0.5) {
     return null;
   }
 

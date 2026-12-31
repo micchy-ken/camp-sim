@@ -74,6 +74,7 @@ CREATE TABLE IF NOT EXISTS loadout_presets (
     CHECK (time_of_day IN ('morning', 'day', 'evening', 'night')),
   snow_depth_cm INTEGER NOT NULL DEFAULT 0
     CHECK (snow_depth_cm BETWEEN 0 AND 40),
+  site_car JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

@@ -23,6 +23,7 @@ import {
   type SpatialBox,
   type WorldPose,
 } from '../../utils/placementPhysics';
+import { getLoadingCeilingCm } from '../../utils/vehicleSpecs';
 import { GearMesh } from './GearMesh';
 import { SelectionRing3D } from './SelectionRing3D';
 
@@ -42,6 +43,17 @@ interface PlacementTree3DProps {
   cargoW: number;
   cargoD: number;
   cargoH: number;
+  rearSeatW: number;
+  rearSeatD: number;
+  rearSeatH: number;
+  siteCarObstacle?: {
+    x: number;
+    z: number;
+    rotY: number;
+    widthCm: number;
+    lengthCm: number;
+    heightCm: number;
+  } | null;
   timeOfDay: TimeOfDay;
   snowDepthCm: number;
   selectedPlacementId: string | null;
@@ -79,6 +91,10 @@ export function PlacementTree3D({
   cargoW,
   cargoD,
   cargoH,
+  rearSeatW,
+  rearSeatD,
+  rearSeatH,
+  siteCarObstacle,
   timeOfDay,
   snowDepthCm,
   selectedPlacementId,
@@ -117,12 +133,23 @@ export function PlacementTree3D({
   const spaceBounds: SpaceBounds = useMemo(() => {
     if (mode === 'loading') {
       return {
-        minX: -cargoW / 2,
-        maxX: cargoW / 2,
-        minZ: -cargoD / 2,
-        maxZ: cargoD / 2,
+        minX: -220,
+        maxX: 220,
+        minZ: -220,
+        maxZ: 220,
         floorY: 0,
-        ceilingY: cargoH,
+        ceilingY: 220,
+        getCeilingY: (x, z) =>
+          getLoadingCeilingCm(
+            x,
+            z,
+            cargoW,
+            cargoD,
+            cargoH,
+            rearSeatW,
+            rearSeatD,
+            rearSeatH
+          ),
       };
     }
     return {
@@ -133,12 +160,59 @@ export function PlacementTree3D({
       floorY: 0,
       ceilingY: 400,
     };
-  }, [mode, cargoW, cargoD, cargoH]);
+  }, [mode, cargoW, cargoD, cargoH, rearSeatW, rearSeatD, rearSeatH]);
 
   const buildWorldBoxes = useCallback(
-    (list: Placement[], poses: Map<string, WorldPose>): SpatialBox[] =>
-      buildPlacementWorldBoxes(list, poses, gearById, mode),
-    [gearById, mode]
+    (list: Placement[], poses: Map<string, WorldPose>): SpatialBox[] => {
+      const boxes = buildPlacementWorldBoxes(list, poses, gearById, mode);
+      if (mode === 'setup' && siteCarObstacle) {
+        const rad = (siteCarObstacle.rotY * Math.PI) / 180;
+        const cos = Math.abs(Math.cos(rad));
+        const sin = Math.abs(Math.sin(rad));
+        const effW =
+          siteCarObstacle.widthCm * cos + siteCarObstacle.lengthCm * sin;
+        const effD =
+          siteCarObstacle.widthCm * sin + siteCarObstacle.lengthCm * cos;
+        boxes.push({
+          id: '__site_car_obstacle__',
+          gear: {
+            id: '__site_car__',
+            name: 'サイト車両',
+            category: 'other',
+            shape_preset: 'lantern', // prevents gear from stacking on top of car roof
+            model_path: null,
+            color: '#64748b',
+            packed_w_cm: siteCarObstacle.widthCm,
+            packed_d_cm: siteCarObstacle.lengthCm,
+            packed_h_cm: siteCarObstacle.heightCm,
+            deployed_w_cm: siteCarObstacle.widthCm,
+            deployed_d_cm: siteCarObstacle.lengthCm,
+            deployed_h_cm: siteCarObstacle.heightCm,
+            storage_tier: 'item',
+            can_contain_loading: false,
+            can_contain_setup: false,
+            is_light_source: false,
+            light_color: '#ffffff',
+            light_intensity: 0,
+            owned_qty: 1,
+            home_location: '未設定',
+            notes: '',
+          },
+          x: siteCarObstacle.x,
+          y: 0,
+          z: siteCarObstacle.z,
+          rotY: siteCarObstacle.rotY,
+          w: effW,
+          d: effD,
+          h: siteCarObstacle.heightCm,
+          rawW: siteCarObstacle.widthCm,
+          rawD: siteCarObstacle.lengthCm,
+          isSolid: true,
+        });
+      }
+      return boxes;
+    },
+    [gearById, mode, siteCarObstacle]
   );
 
   // Move a placement (and any items stacked on top of it) to world (targetX, targetZ) with physics

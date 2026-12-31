@@ -17,23 +17,33 @@ import {
   type HomeItem,
   type Placement,
 } from '../../types';
+import {
+  LOADING_ZONE_LABELS,
+  classifyLoadingZone,
+  getVehicleExtendedSpec,
+} from '../../utils/vehicleSpecs';
 
 export function SelectedQuickBar() {
   const {
     viewMode,
     mode,
     mobileDrawer,
+    activePreset,
+    vehicles,
     gearCatalog,
     placements,
     homeShelves,
     homeItems,
     selectedPlacementId,
+    siteCarSelected,
     selectedHomeItemId,
     popupTarget,
     storageModalTarget,
     tapPlaceTarget,
     openPopup,
     selectPlacement,
+    selectSiteCar,
+    updateSiteCar,
     selectHomeItem,
     rotatePlacementBy,
     reparentPlacement,
@@ -310,6 +320,108 @@ export function SelectedQuickBar() {
   }
 
   // =========================================================================
+  // CASE 1B: CAMPSITE PARKED CAR SELECTED (10m×10m サイト上の車)
+  // =========================================================================
+  if (viewMode === 'setup' && siteCarSelected && activePreset?.site_car?.enabled) {
+    const rawCar = activePreset.site_car;
+    const carVehicleId =
+      rawCar.vehicle_id ?? activePreset.vehicle_id ?? vehicles[0]?.id ?? null;
+    const carVehicle = carVehicleId
+      ? vehicles.find((v) => v.id === carVehicleId)
+      : undefined;
+    const carSpec = getVehicleExtendedSpec(
+      carVehicle,
+      activePreset.cargo_w_cm,
+      activePreset.cargo_h_cm
+    );
+    const rotY = rawCar.rot_y ?? 0;
+
+    const rotateSiteCar = (delta: number) => {
+      let deg = (rotY + delta) % 360;
+      if (deg > 180) deg -= 360;
+      if (deg < -180) deg += 360;
+      updateSiteCar({ rot_y: Math.round(deg) });
+    };
+
+    return (
+      <div className="quick-bar-anchor">
+        <div className="selected-quick-bar" role="toolbar" aria-label="サイト車両操作">
+          <div className="quick-bar-info">
+            <Car size={14} style={{ color: '#fbbf24', flexShrink: 0 }} />
+            <span className="quick-bar-name">{carSpec.displayName}</span>
+            <span className="quick-bar-angle">{Math.round(rotY)}°</span>
+          </div>
+
+          <div className="quick-bar-actions">
+            {vehicles.slice(0, 3).map((v) => {
+              const vSpec = getVehicleExtendedSpec(v);
+              return (
+                <button
+                  key={v.id}
+                  className={`btn btn-xs quick-bar-btn ${
+                    carVehicleId === v.id ? 'btn-active' : ''
+                  }`}
+                  onClick={() =>
+                    updateSiteCar({
+                      vehicle_id: v.id,
+                      color: vSpec.defaultColor,
+                    })
+                  }
+                >
+                  {v.name}
+                </button>
+              );
+            })}
+
+            <div className="quick-bar-rot-group" aria-label="回転">
+              <button
+                className="btn btn-xs quick-bar-btn"
+                onClick={() => rotateSiteCar(-45)}
+                title="左へ45°回転"
+              >
+                <RotateCcw size={13} />
+              </button>
+              <button
+                className="btn btn-xs quick-bar-btn"
+                onClick={() => rotateSiteCar(45)}
+                title="右へ45°回転"
+              >
+                <RotateCw size={13} />
+              </button>
+            </div>
+
+            <button
+              className={`btn btn-xs quick-bar-btn ${
+                rawCar.hatch_open ? 'btn-amber' : ''
+              }`}
+              onClick={() => updateSiteCar({ hatch_open: !rawCar.hatch_open })}
+              title="リアゲートの開閉を切替"
+            >
+              ゲート:{rawCar.hatch_open ? '開' : '閉'}
+            </button>
+
+            <button
+              className="btn btn-xs btn-danger quick-bar-btn"
+              onClick={() => updateSiteCar({ enabled: false })}
+              title="サイトから車を非表示にする"
+            >
+              撤収
+            </button>
+
+            <button
+              className="icon-btn quick-bar-close"
+              onClick={() => selectSiteCar(false)}
+              title="選択解除"
+            >
+              <X size={15} />
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
   // CASE 2: CAR LOADING (車) & CAMPSITE SETUP (キャンプ場)
   // =========================================================================
   if (!selectedPlacementId) return null;
@@ -319,6 +431,25 @@ export function SelectedQuickBar() {
   if (!gear) return null;
 
   const loadingPlacements = placements.filter((p) => p.mode === 'loading');
+  const activeVehicle = activePreset?.vehicle_id
+    ? vehicles.find((v) => v.id === activePreset.vehicle_id)
+    : undefined;
+  const loadingVehicleSpec = getVehicleExtendedSpec(
+    activeVehicle,
+    activePreset?.cargo_w_cm ?? 120,
+    activePreset?.cargo_h_cm ?? 85
+  );
+  const currentLoadingZone =
+    pl.mode === 'loading' && !pl.parent_placement_id && activePreset
+      ? classifyLoadingZone(
+          pl.pos_x,
+          pl.pos_z,
+          activePreset.cargo_w_cm,
+          activePreset.cargo_d_cm,
+          loadingVehicleSpec.rearSeatW,
+          loadingVehicleSpec.rearSeatD
+        )
+      : null;
   const linkedHomeId =
     typeof pl.config?.homeItemId === 'string' ? pl.config.homeItemId : null;
   const homeItem: HomeItem | undefined =
@@ -567,6 +698,11 @@ export function SelectedQuickBar() {
             style={{ backgroundColor: pl.color_override || gear.color }}
           />
           <span className="quick-bar-name">{pl.label || gear.name}</span>
+          {currentLoadingZone && (
+            <span className={`zone-badge zone-${currentLoadingZone}`}>
+              {LOADING_ZONE_LABELS[currentLoadingZone]}
+            </span>
+          )}
           <span className="quick-bar-angle">{Math.round(pl.rot_y)}°</span>
         </div>
 

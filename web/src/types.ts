@@ -13,6 +13,17 @@ export type ViewMode = 'storage' | 'loading' | 'setup' | 'gearList';
 export type StorageTier = 'large' | 'medium' | 'item';
 export type SiteType = 'grass' | 'gravel' | 'wood_chip' | 'dirt' | 'wood_deck';
 export type LocationType = 'meadow' | 'forest' | 'riverside';
+export type LoadingZone = 'trunk' | 'rear_seat' | 'outside';
+
+export interface SiteCarConfig {
+  enabled: boolean;
+  vehicle_id: string | null;
+  pos_x: number;
+  pos_z: number;
+  rot_y: number;
+  color?: string;
+  hatch_open?: boolean;
+}
 
 export interface Vehicle {
   id: string;
@@ -195,6 +206,7 @@ export interface LoadoutPresetSummary {
   weather: WeatherType;
   snow_depth_cm?: number;
   time_of_day: TimeOfDay;
+  site_car?: Partial<SiteCarConfig>;
   loading_count?: number;
   setup_count?: number;
   updated_at?: string;
