@@ -17,12 +17,13 @@ export interface VehicleExtendedSpec {
 }
 
 export const VEHICLE_COLOR_PRESETS = [
+  { name: 'ダークブルーマイカ', hex: '#15284c' },
   { name: 'アーバンカーキ', hex: '#6f7b5d' },
   { name: 'シルバーブルー', hex: '#5b7c99' },
   { name: 'ベージュ', hex: '#c5b89a' },
   { name: 'ホワイトパール', hex: '#e7ebf0' },
   { name: 'ダークグレー', hex: '#3e4650' },
-  { name: 'ブラック', hex: '#232830' },
+  { name: 'ブラック', hex: '#1c2028' },
 ];
 
 /** Resolve realistic exterior & rear-seat dimensions from a Vehicle record */
@@ -40,8 +41,8 @@ export function getVehicleExtendedSpec(
       displayName: name || 'アクア',
       lengthCm: 405,
       widthCm: 169.5,
-      heightCm: 148.5,
-      defaultColor: '#5b7c99',
+      heightCm: 145.5,
+      defaultColor: '#15284c',
       rearSeatW: 126,
       rearSeatD: 78,
       rearSeatH: 92,

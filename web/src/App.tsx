@@ -18,6 +18,12 @@ import { CampCanvas } from './components/scene/CampCanvas';
 export function App() {
   const {
     init,
+    apiStatus,
+    activePreset,
+    isDirty,
+    isSaving,
+    editVersion,
+    isDragging3D,
     viewMode,
     errorMessage,
     toastMessage,
@@ -26,6 +32,7 @@ export function App() {
     selectedHomeShelfId,
     homeItems,
     homeShelves,
+    saveActivePreset,
     setGizmoMode,
     selectPlacement,
     selectHomeItem,
@@ -40,6 +47,46 @@ export function App() {
   useEffect(() => {
     init();
   }, [init]);
+
+  // Debounced auto-save for active preset & placements (waits until 3D drag ends)
+  useEffect(() => {
+    if (
+      apiStatus !== 'online' ||
+      !activePreset ||
+      !isDirty ||
+      isDragging3D ||
+      isSaving
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void saveActivePreset({ silent: true });
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [
+    apiStatus,
+    activePreset?.id,
+    isDirty,
+    editVersion,
+    isDragging3D,
+    isSaving,
+    saveActivePreset,
+  ]);
+
+  // Flush pending auto-save immediately if user switches tabs / backgrounds app
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        const st = useCampStore.getState();
+        if (st.apiStatus === 'online' && st.activePreset && st.isDirty && !st.isSaving) {
+          void st.saveActivePreset({ silent: true });
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () =>
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, []);
 
   // Keyboard shortcuts for quick 3D editing (G: Move, R: Rotate, Q/E: +-45 deg, Esc: Deselect)
   useEffect(() => {

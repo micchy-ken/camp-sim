@@ -5,6 +5,7 @@ import {
   Tent,
   ListTree,
   Save,
+  Check,
   Plus,
   Trash2,
   Download,
@@ -33,6 +34,7 @@ export function TopBar() {
     activePreset,
     isDirty,
     isSaving,
+    lastSavedAt,
     gizmoMode,
     setGizmoMode,
     xrayContainers,
@@ -195,13 +197,23 @@ export function TopBar() {
         </select>
 
         <button
-          className={`btn btn-primary ${isDirty ? 'btn-pulse' : ''}`}
-          onClick={saveActivePreset}
+          className={`btn ${isDirty ? 'btn-primary btn-pulse' : ''}`}
+          onClick={() => void saveActivePreset()}
           disabled={!activePreset || isSaving}
-          title="PostgreSQLに保存"
+          title={
+            lastSavedAt
+              ? `自動保存 ON（最終保存 ${lastSavedAt}）— クリックで手動保存`
+              : '自動保存 ON — 変更後すぐPostgreSQLへ自動保存されます'
+          }
         >
-          <Save size={14} />
-          {isSaving ? '保存中...' : isDirty ? '保存*' : '保存'}
+          {isSaving || isDirty ? <Save size={14} /> : <Check size={14} />}
+          {isSaving
+            ? '保存中...'
+            : isDirty
+              ? '自動保存中…'
+              : lastSavedAt
+                ? `保存済 ${lastSavedAt}`
+                : '自動保存'}
         </button>
 
         <button

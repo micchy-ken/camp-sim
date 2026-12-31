@@ -64,6 +64,8 @@ interface CampState {
   toastMessage: string | null;
   isSaving: boolean;
   isDirty: boolean;
+  editVersion: number;
+  lastSavedAt: string | null;
 
   vehicles: Vehicle[];
   gearCatalog: GearItem[];
@@ -106,7 +108,7 @@ interface CampState {
   logoutApiKey: () => void;
   setMobileDrawer: (drawer: 'none' | 'left' | 'right' | 'menu') => void;
   selectPreset: (presetId: string) => Promise<void>;
-  saveActivePreset: () => Promise<void>;
+  saveActivePreset: (opts?: { silent?: boolean }) => Promise<void>;
   createNewPreset: (name: string, vehicleId?: string | null) => Promise<void>;
   deleteActivePreset: () => Promise<void>;
 
@@ -274,7 +276,21 @@ function isDescendant(
   return false;
 }
 
-export const useCampStore = create<CampState>((set, get) => ({
+export const useCampStore = create<CampState>((rawSet, get) => {
+  const set: typeof rawSet = (partial, replace) => {
+    rawSet((state) => {
+      const next =
+        typeof partial === 'function'
+          ? (partial as (s: CampState) => Partial<CampState>)(state)
+          : (partial as Partial<CampState>);
+      if (next && next.isDirty === true) {
+        return { ...next, editVersion: state.editVersion + 1 };
+      }
+      return next;
+    }, replace as never);
+  };
+
+  return {
   apiStatus: 'connecting',
   authRequired: false,
   authLocked: false,
@@ -284,6 +300,8 @@ export const useCampStore = create<CampState>((set, get) => ({
   toastMessage: null,
   isSaving: false,
   isDirty: false,
+  editVersion: 0,
+  lastSavedAt: null,
 
   vehicles: [],
   gearCatalog: [],
@@ -407,12 +425,14 @@ export const useCampStore = create<CampState>((set, get) => ({
     }
   },
 
-  saveActivePreset: async () => {
-    const { activePreset, placements } = get();
-    if (!activePreset) return;
+  saveActivePreset: async (opts) => {
+    const { activePreset, placements, isSaving, editVersion } = get();
+    if (!activePreset || isSaving) return;
+    const startVersion = editVersion;
+    const targetPresetId = activePreset.id;
     set({ isSaving: true, errorMessage: null });
     try {
-      const saved = await api.savePreset(activePreset.id, {
+      const saved = await api.savePreset(targetPresetId, {
         name: activePreset.name,
         description: activePreset.description,
         vehicle_id: activePreset.vehicle_id ?? null,
@@ -428,15 +448,35 @@ export const useCampStore = create<CampState>((set, get) => ({
         placements,
       });
       const presets = await api.listPresets();
-      const { placements: savedPlacements, ...summary } = saved;
-      set({
-        activePreset: summary,
-        placements: savedPlacements,
-        presets,
-        isSaving: false,
-        isDirty: false,
+      const savedTime = new Date().toLocaleTimeString('ja-JP', {
+        hour: '2-digit',
+        minute: '2-digit',
       });
-      get().showToast('プリセットをPostgreSQLに保存しました');
+      const curr = get();
+      const samePreset = curr.activePreset?.id === targetPresetId;
+      const noNewEdits = curr.editVersion === startVersion;
+
+      if (samePreset && noNewEdits) {
+        const { placements: savedPlacements, ...summary } = saved;
+        set({
+          activePreset: opts?.silent ? curr.activePreset : summary,
+          placements: opts?.silent ? curr.placements : savedPlacements,
+          presets,
+          isSaving: false,
+          isDirty: false,
+          lastSavedAt: savedTime,
+        });
+      } else {
+        // Newer edits occurred while saving -> keep isDirty so auto-save flushes latest state!
+        set({
+          presets,
+          isSaving: false,
+          lastSavedAt: savedTime,
+        });
+      }
+      if (!opts?.silent) {
+        get().showToast('プリセットをPostgreSQLに保存しました');
+      }
     } catch (err) {
       set({
         isSaving: false,
@@ -2238,4 +2278,5 @@ export const useCampStore = create<CampState>((set, get) => ({
     await get().init();
     get().showToast('JSONデータをインポートしました');
   },
-}));
+  };
+});
