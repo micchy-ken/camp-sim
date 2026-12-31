@@ -433,45 +433,72 @@ function AquaNHP10Model({
     const visorL = makeRainVisor(-1);
     const visorR = makeRainVisor(1);
 
-    // 4. NHP10 Late-Model Crystal Almond Headlights (fuller, bright crystal silver, friendly-sporty!)
-    // Outer subtle dark housing bezel
+    // 4. NHP10 Late-Model Wraparound Crystal Headlights
+    // Wraps smoothly from front nose corner AROUND onto the side fender (s up to ~0.75!)
+    // Zero protruding spheres — 100% flush surface-conforming multi-layer crystal lens!
     const makeHeadlightBezel = (side: 1 | -1) =>
-      buildConformingPatch(14, 7, (u, v) => {
-        // u=0: rounded inner corner (-1.92), u=1: graceful swept outer tip (-1.50)
-        const z = -1.92 + u * 0.42;
-        // Fuller teardrop/almond profile peaking near the front-inner half (u~0.32)
-        const almond = Math.sin(Math.pow(u, 0.68) * Math.PI);
-        const sCenter = 0.44 + u * 0.135;
-        const halfS = 0.016 + almond * 0.102;
-        const s = side * (sCenter + (v * 2 - 1) * halfS);
-        return { z, s, offset: 0.014 + almond * 0.005 };
+      buildConformingPatch(18, 10, (u, v) => {
+        // u=0: front inner corner (-1.92), u=1: swept side-fender tail above front wheel (-1.38)
+        const z = -1.92 + u * 0.54;
+        const wrap = Math.sin(Math.pow(u, 0.72) * Math.PI);
+        // Sweeps from front-top (s~0.44) cleanly over the corner onto the side fender (s~0.70)!
+        const sTop = 0.38 + u * 0.24 - wrap * 0.03;
+        const sBot = 0.48 + u * 0.2 + wrap * 0.145;
+        const s = side * (sTop + v * (sBot - sTop));
+        return { z, s, offset: 0.013 + wrap * 0.004 };
       });
 
-    // Bright gleaming crystal-silver reflector interior (fills ~82% of headlight so it looks bright & open!)
+    // Bright gleaming crystal-silver wraparound reflector (covers BOTH front & side fender!)
     const makeHeadlightCrystal = (side: 1 | -1) =>
-      buildConformingPatch(14, 7, (u, v) => {
-        const z = -1.9 + u * 0.37;
-        const almond = Math.sin(Math.pow(u, 0.68) * Math.PI);
-        const sCenter = 0.445 + u * 0.13;
-        const halfS = 0.012 + almond * 0.084;
-        const s = side * (sCenter + (v * 2 - 1) * halfS);
-        return { z, s, offset: 0.017 + almond * 0.006 };
+      buildConformingPatch(18, 10, (u, v) => {
+        const z = -1.905 + u * 0.5;
+        const wrap = Math.sin(Math.pow(u, 0.72) * Math.PI);
+        const sTop = 0.395 + u * 0.24 - wrap * 0.022;
+        const sBot = 0.475 + u * 0.195 + wrap * 0.128;
+        const s = side * (sTop + v * (sBot - sTop));
+        return { z, s, offset: 0.016 + wrap * 0.004 };
       });
 
-    // Crisp bright white LED daylight signature tracing the lower rim
+    // Flush bright-white Bi-Beam LED inner projector patch (NO protruding frog-eye sphere!)
+    const makeHeadlightProjectorPatch = (side: 1 | -1) =>
+      buildConformingPatch(8, 8, (u, v) => {
+        // Compact elliptical bright lamp spot nestled cleanly on front-corner face
+        const ang = u * Math.PI * 2;
+        const r = v;
+        const z = -1.78 + Math.cos(ang) * r * 0.085;
+        const s = side * (0.55 + Math.sin(ang) * r * 0.068);
+        return { z, s, offset: 0.021 };
+      });
+
+    // Subtle warm amber/chrome side-turn-signal / marker lens on the outer side-fender wing
+    const makeHeadlightSideMarker = (side: 1 | -1) =>
+      buildConformingPatch(8, 5, (u, v) => {
+        const z = -1.64 + u * 0.18;
+        const taper = Math.sin(u * Math.PI);
+        const sCenter = 0.68 + u * 0.03;
+        const halfS = 0.01 + taper * 0.032;
+        const s = side * (sCenter + (v * 2 - 1) * halfS);
+        return { z, s, offset: 0.0195 };
+      });
+
+    // Crisp bright white LED daylight signature tracing the lower wraparound contour
     const makeHeadlightDRL = (side: 1 | -1) =>
-      buildConformingPatch(14, 2, (u, v) => {
-        const z = -1.915 + u * 0.4;
-        const almond = Math.sin(Math.pow(u, 0.68) * Math.PI);
-        const sLower = 0.44 + u * 0.135 + (0.01 + almond * 0.088);
+      buildConformingPatch(18, 2, (u, v) => {
+        const z = -1.915 + u * 0.51;
+        const wrap = Math.sin(Math.pow(u, 0.72) * Math.PI);
+        const sLower = 0.48 + u * 0.195 + wrap * 0.132;
         const s = side * (sLower + (v - 0.5) * 0.018);
-        return { z, s, offset: 0.02 + almond * 0.006 };
+        return { z, s, offset: 0.0215 + wrap * 0.004 };
       });
 
     const headBezelL = makeHeadlightBezel(-1);
     const headBezelR = makeHeadlightBezel(1);
     const headCrystalL = makeHeadlightCrystal(-1);
     const headCrystalR = makeHeadlightCrystal(1);
+    const headProjL = makeHeadlightProjectorPatch(-1);
+    const headProjR = makeHeadlightProjectorPatch(1);
+    const headSideL = makeHeadlightSideMarker(-1);
+    const headSideR = makeHeadlightSideMarker(1);
     const headDRLL = makeHeadlightDRL(-1);
     const headDRLR = makeHeadlightDRL(1);
 
@@ -566,15 +593,6 @@ function AquaNHP10Model({
       return { z, s, offset: 0.018 };
     });
 
-    // Exact surface positions for Bi-Beam projector ring & glowing lens inside headlight
-    const projPosR = evalAquaUpper(-1.76, 0.51).addScaledVector(
-      evalAquaNormal(-1.76, 0.51),
-      0.02
-    );
-    const projPosL = evalAquaUpper(-1.76, -0.51).addScaledVector(
-      evalAquaNormal(-1.76, -0.51),
-      0.02
-    );
     const emblemPos = evalAquaUpper(-1.975, 0).addScaledVector(
       evalAquaNormal(-1.975, 0),
       0.015
@@ -594,6 +612,10 @@ function AquaNHP10Model({
       headBezelR,
       headCrystalL,
       headCrystalR,
+      headProjL,
+      headProjR,
+      headSideL,
+      headSideR,
       headDRLL,
       headDRLR,
       frontGrille,
@@ -605,8 +627,6 @@ function AquaNHP10Model({
       tailClearL,
       tailClearR,
       roofSnow,
-      projPosL,
-      projPosR,
       emblemPos,
     };
   }, []);
@@ -714,29 +734,53 @@ function AquaNHP10Model({
       )}
 
       {/* ============================================================
-          3. Bright Crystal-Silver NHP10 Almond Bi-Beam LED Headlights
+          3. Wraparound Crystal-Silver NHP10 Headlights (Front -> Side Fender!)
          ============================================================ */}
       {/* Thin subtle dark perimeter bezel */}
       {[geometries.headBezelL, geometries.headBezelR].map((geo, idx) => (
         <mesh key={`hb-${idx}`} geometry={geo}>
           <meshStandardMaterial
-            color="#202a38"
+            color="#222d3d"
             roughness={0.28}
             metalness={0.22}
             side={THREE.DoubleSide}
           />
         </mesh>
       ))}
-      {/* Full, bright crystal-silver reflector interior (open & friendly-sporty!) */}
+      {/* Full bright crystal-silver reflector wrapping onto side fender */}
       {[geometries.headCrystalL, geometries.headCrystalR].map((geo, idx) => (
         <mesh key={`hc-${idx}`} geometry={geo}>
           <meshPhysicalMaterial
-            color="#dce9f8"
-            emissive={lightsOn ? '#cfe4ff' : '#94b3d8'}
-            emissiveIntensity={isNight ? 0.55 : isEvening ? 0.3 : 0.14}
+            color="#e3effc"
+            emissive={lightsOn ? '#cfe4ff' : '#a4c0e2'}
+            emissiveIntensity={isNight ? 0.65 : isEvening ? 0.35 : 0.18}
             metalness={0.25}
-            roughness={0.12}
+            roughness={0.1}
             clearcoat={1.0}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
+      ))}
+      {/* Flush bright white Bi-Beam LED projector lens (100% flat inside housing!) */}
+      {[geometries.headProjL, geometries.headProjR].map((geo, idx) => (
+        <mesh key={`hp-${idx}`} geometry={geo}>
+          <meshStandardMaterial
+            color="#ffffff"
+            emissive={lightsOn ? '#fff7dc' : '#edf6ff'}
+            emissiveIntensity={isNight ? 2.6 : isEvening ? 1.35 : 0.65}
+            roughness={0.08}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
+      ))}
+      {/* Subtle warm amber side-turn-signal accent on the side fender wing */}
+      {[geometries.headSideL, geometries.headSideR].map((geo, idx) => (
+        <mesh key={`hs-${idx}`} geometry={geo}>
+          <meshStandardMaterial
+            color="#f6c46b"
+            emissive={lightsOn ? '#f59e0b' : '#b47820'}
+            emissiveIntensity={isNight ? 0.85 : 0.18}
+            roughness={0.18}
             side={THREE.DoubleSide}
           />
         </mesh>
@@ -747,32 +791,10 @@ function AquaNHP10Model({
           <meshStandardMaterial
             color="#ffffff"
             emissive="#f0f8ff"
-            emissiveIntensity={isNight ? 2.4 : isEvening ? 1.3 : 0.7}
+            emissiveIntensity={isNight ? 2.4 : isEvening ? 1.3 : 0.72}
             side={THREE.DoubleSide}
           />
         </mesh>
-      ))}
-      {/* Bi-Beam LED Projector Eye (dark chrome outer shroud + bright white center lens) */}
-      {[geometries.projPosL, geometries.projPosR].map((pos, idx) => (
-        <group key={`proj-${idx}`} position={[pos.x, pos.y, pos.z]}>
-          <mesh scale={[1.15, 0.78, 1.15]}>
-            <sphereGeometry args={[0.044, 16, 12]} />
-            <meshStandardMaterial
-              color="#2b384a"
-              metalness={0.35}
-              roughness={0.2}
-            />
-          </mesh>
-          <mesh position={[0, 0.006, -0.012]} scale={[1, 0.8, 1]}>
-            <sphereGeometry args={[0.032, 16, 12]} />
-            <meshStandardMaterial
-              color="#ffffff"
-              emissive={lightsOn ? '#fff7dc' : '#e6f2ff'}
-              emissiveIntensity={isNight ? 2.8 : isEvening ? 1.4 : 0.75}
-              roughness={0.08}
-            />
-          </mesh>
-        </group>
       ))}
 
       {/* ============================================================
